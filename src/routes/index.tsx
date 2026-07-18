@@ -476,6 +476,7 @@ function SetupScreen(props: {
   exam: string; setExam: (v: string) => void;
   count: number; setCount: (v: number) => void;
   tier: DifficultyTier; setTier: (v: DifficultyTier) => void;
+  language: string; setLanguage: (v: string) => void;
   loading: boolean;
   onStart: () => void; onRandom: () => void;
 }) {
