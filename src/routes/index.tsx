@@ -359,11 +359,30 @@ function LearnQuest() {
               exam={exam} setExam={setExam}
               count={count} setCount={setCount}
               tier={tier} setTier={setTier}
+              language={language} setLanguage={setLanguage}
               loading={loading}
-              onStart={() => startGame(false)}
-              onRandom={() => startGame(true)}
+              onStart={() => startGame({ random: false })}
+              onRandom={() => setWheelOpen(true)}
             />
+            <ReviewPanel deck={reviewDeck} onStart={startReview} onClear={clearReview} />
             {history.length > 0 && <HistoryPanel history={history} onClear={clearHistory} />}
+          </>
+        )}
+
+        {wheelOpen && (
+          <SpinWheelModal
+            onClose={() => setWheelOpen(false)}
+            onPicked={(slice) => {
+              setWheelOpen(false);
+              void startGame({
+                random: true,
+                subjectOverride: slice.subject,
+                topicOverride: slice.topicHint,
+                mode: slice.mode,
+              });
+            }}
+          />
+        )}
           </>
         )}
 
