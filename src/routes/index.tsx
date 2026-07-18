@@ -129,6 +129,7 @@ function LearnQuest() {
   const [exam, setExam] = useState(EXAMS[0]);
   const [count, setCount] = useState(5);
   const [tier, setTier] = useState<DifficultyTier>("balanced");
+  const [language, setLanguage] = useState("English");
   const [loading, setLoading] = useState(false);
 
   const [questions, setQuestions] = useState<Question[]>([]);
@@ -137,10 +138,13 @@ function LearnQuest() {
   const [locked, setLocked] = useState<number | null>(null);
   const [score, setScore] = useState(0);
   const [streak, setStreak] = useState(0);
+  const [isReview, setIsReview] = useState(false);
 
   const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const [reviewDeck, setReviewDeck] = useState<ReviewItem[]>([]);
   const [hydrated, setHydrated] = useState(false);
   const [resumeAvailable, setResumeAvailable] = useState(false);
+  const [wheelOpen, setWheelOpen] = useState(false);
 
   const gen = useServerFn(generateQuestions);
 
@@ -155,41 +159,68 @@ function LearnQuest() {
       if (saved.exam) setExam(saved.exam);
       if (saved.count) setCount(saved.count);
       if (saved.tier) setTier(saved.tier);
+      if (saved.language) setLanguage(saved.language);
       if (saved.stage === "playing" && saved.questions?.length) {
         setResumeAvailable(true);
       }
     }
     setHistory(loadHistory());
+    setReviewDeck(loadReview());
     setHydrated(true);
   }, []);
 
   // Persist state after hydration
   useEffect(() => {
     if (!hydrated) return;
-    const s: SavedState = { stage, name, grade, subject, topic, exam, count, tier, questions, current, picks, locked, score, streak };
+    const s: SavedState = { stage, name, grade, subject, topic, exam, count, tier, language, questions, current, picks, locked, score, streak };
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch { /* quota */ }
-  }, [hydrated, stage, name, grade, subject, topic, exam, count, tier, questions, current, picks, locked, score, streak]);
+  }, [hydrated, stage, name, grade, subject, topic, exam, count, tier, language, questions, current, picks, locked, score, streak]);
 
-  async function startGame(random: boolean) {
+  async function startGame(opts: { random?: boolean; subjectOverride?: string; topicOverride?: string; mode?: string } = {}) {
     if (!name.trim()) { toast.error("Please enter your name to begin."); return; }
-    if (!random && !topic.trim()) { toast.error("Type a topic or hit Random Play."); return; }
+    const random = !!opts.random;
+    const effectiveSubject = opts.subjectOverride ?? subject;
+    const effectiveTopic = opts.topicOverride ?? topic;
+    if (!random && !effectiveTopic.trim()) { toast.error("Type a topic or hit Random Play."); return; }
+    if (opts.subjectOverride) setSubject(opts.subjectOverride);
+    if (opts.topicOverride !== undefined) setTopic(opts.topicOverride);
     setLoading(true);
     try {
       const qs = await gen({ data: {
-        name: name.trim(), grade, subject,
-        topic: random ? "surprise" : topic.trim(),
+        name: name.trim(), grade, subject: effectiveSubject,
+        topic: random ? "surprise" : effectiveTopic.trim(),
         exam: exam === "None" ? "" : exam,
-        random, count, tier,
+        random, count, tier, language,
+        mode: opts.mode ?? "",
       }});
       setQuestions(qs);
       setCurrent(0);
       setPicks(new Array(qs.length).fill(null));
       setLocked(null); setScore(0); setStreak(0);
+      setIsReview(false);
       setStage("playing");
       setResumeAvailable(false);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not build the quest. Try again.");
     } finally { setLoading(false); }
+  }
+
+  function startReview() {
+    const now = Date.now();
+    const due = reviewDeck.filter(r => r.dueAt <= now).slice(0, Math.max(3, count));
+    if (due.length < 3) {
+      toast.error("Not enough due items yet — keep playing to build your review deck.");
+      return;
+    }
+    // Relevel questions 1..N and shuffle option order lightly (keep as-is for simplicity).
+    const qs: Question[] = due.map((r, i) => ({ ...r.q, level: i + 1 }));
+    setQuestions(qs);
+    setCurrent(0);
+    setPicks(new Array(qs.length).fill(null));
+    setLocked(null); setScore(0); setStreak(0);
+    setIsReview(true);
+    setStage("playing");
+    toast.success(`Review session — ${qs.length} due card${qs.length === 1 ? "" : "s"}.`);
   }
 
   function resume() {
@@ -223,17 +254,67 @@ function LearnQuest() {
     });
   }
 
+  function finalizeReviewDeck(finalPicks: (number | null)[]) {
+    const now = Date.now();
+    let deck = [...reviewDeck];
+
+    if (isReview) {
+      // Update ease/interval for the reviewed items.
+      const reviewedIds = new Set(questions.map(q => q.question));
+      deck = deck.map(item => {
+        if (!reviewedIds.has(item.q.question)) return item;
+        const idx = questions.findIndex(q => q.question === item.q.question);
+        const right = idx >= 0 && finalPicks[idx] === item.q.answerIndex;
+        const nextInterval = right ? Math.min(30, Math.max(1, item.interval * 2)) : 1;
+        return { ...item, interval: nextInterval, dueAt: now + nextInterval * DAY_MS };
+      });
+      // Drop items answered right AND already mature.
+      deck = deck.filter(item => {
+        const idx = questions.findIndex(q => q.question === item.q.question);
+        const right = idx >= 0 && finalPicks[idx] === item.q.answerIndex;
+        return !(right && item.interval >= 21);
+      });
+    } else {
+      // Add missed questions from this quest.
+      const misses: ReviewItem[] = questions
+        .map((q, i) => ({ q, i }))
+        .filter(({ q, i }) => finalPicks[i] !== null && finalPicks[i] !== q.answerIndex)
+        .map(({ q }) => ({
+          q, subject, topic: topic || "Surprise",
+          dueAt: now + DAY_MS, interval: 1, addedAt: now,
+        }));
+      // De-duplicate by question text.
+      const existing = new Set(deck.map(d => d.q.question));
+      for (const m of misses) if (!existing.has(m.q.question)) deck.unshift(m);
+    }
+    setReviewDeck(deck);
+    saveReview(deck);
+  }
+
   function nextLevel() {
     if (current + 1 >= questions.length) {
-      // finalize + push history
-      const correct = questions.filter((q, i) => picks[i] === q.answerIndex).length;
-      const entry: HistoryEntry = {
-        at: Date.now(), name, subject, topic: topic || "Surprise", tier,
-        correct, total: questions.length, score,
-      };
-      const nextHistory = [entry, ...history].slice(0, 20);
-      setHistory(nextHistory);
-      try { localStorage.setItem(HISTORY_KEY, JSON.stringify(nextHistory)); } catch { /* quota */ }
+      const finalPicks = picks;
+      const correct = questions.filter((q, i) => finalPicks[i] === q.answerIndex).length;
+      const pct = Math.round((correct / questions.length) * 100);
+
+      if (!isReview) {
+        const entry: HistoryEntry = {
+          at: Date.now(), name, subject, topic: topic || "Surprise", tier,
+          correct, total: questions.length, score,
+        };
+        const nextHistory = [entry, ...history].slice(0, 20);
+        setHistory(nextHistory);
+        try { localStorage.setItem(HISTORY_KEY, JSON.stringify(nextHistory)); } catch { /* quota */ }
+
+        // Auto-adjust difficulty for the NEXT quest.
+        const next = autoAdjustTier(tier, pct);
+        if (next !== tier) {
+          setTier(next);
+          toast(`Difficulty auto-tuned → ${next}`, { description: `Based on ${pct}% accuracy.` });
+        }
+      }
+
+      finalizeReviewDeck(finalPicks);
       setStage("results");
       return;
     }
@@ -244,12 +325,17 @@ function LearnQuest() {
   function reset() {
     setStage("setup"); setQuestions([]); setCurrent(0); setPicks([]);
     setLocked(null); setScore(0); setStreak(0);
+    setIsReview(false);
     setResumeAvailable(false);
   }
 
   function clearHistory() {
     setHistory([]);
     try { localStorage.removeItem(HISTORY_KEY); } catch { /* noop */ }
+  }
+  function clearReview() {
+    setReviewDeck([]);
+    try { localStorage.removeItem(REVIEW_KEY); } catch { /* noop */ }
   }
 
   return (
