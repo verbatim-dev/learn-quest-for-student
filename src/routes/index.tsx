@@ -996,3 +996,168 @@ function ExtrasSection() {
     </section>
   );
 }
+
+/* ─────────────────────────  SPACED REPETITION  ───────────────────────── */
+
+function ReviewPanel({ deck, onStart, onClear }: { deck: ReviewItem[]; onStart: () => void; onClear: () => void }) {
+  const now = Date.now();
+  const due = deck.filter(r => r.dueAt <= now);
+  const upcoming = deck.length - due.length;
+  // Weakest topics = topics with most items in the deck.
+  const byTopic = new Map<string, number>();
+  for (const r of deck) {
+    const key = `${r.subject} · ${r.topic}`;
+    byTopic.set(key, (byTopic.get(key) ?? 0) + 1);
+  }
+  const weakest = [...byTopic.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
+
+  if (deck.length === 0) {
+    return (
+      <section className="glass animate-fade-up rounded-3xl p-6">
+        <h3 className="text-lg font-bold">Spaced repetition · Review Room</h3>
+        <p className="mt-1 text-sm text-white/65">
+          Play a quest first — any question you miss will land here on a smart schedule so weak spots come back for quick practice.
+        </p>
+      </section>
+    );
+  }
+
+  return (
+    <section className="glass-strong animate-fade-up rounded-3xl p-6">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="text-lg font-bold">Spaced repetition · Review Room</h3>
+          <p className="text-sm text-white/65">
+            {due.length} due now · {upcoming} scheduled for later
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <button
+            disabled={due.length < 3}
+            onClick={onStart}
+            className="rounded-2xl bg-white/95 px-4 py-2 text-sm font-bold text-neutral-900 transition hover:scale-[1.02] hover:bg-white disabled:opacity-50"
+          >
+            {due.length < 3 ? `Need ${3 - due.length} more` : `Start Quick Review →`}
+          </button>
+          <button onClick={onClear} className="text-xs text-white/60 hover:text-white/90">Clear</button>
+        </div>
+      </div>
+      {weakest.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {weakest.map(([label, n]) => (
+            <span key={label} className="glass rounded-full px-3 py-1 text-xs text-white/80">
+              {label} <span className="ml-1 text-white/50">× {n}</span>
+            </span>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/* ─────────────────────────  SPIN WHEEL  ───────────────────────── */
+
+function SpinWheelModal({ onClose, onPicked }: {
+  onClose: () => void;
+  onPicked: (slice: typeof WHEEL_SLICES[number]) => void;
+}) {
+  const [rotation, setRotation] = useState(0);
+  const [spinning, setSpinning] = useState(false);
+  const [chosen, setChosen] = useState<number | null>(null);
+
+  const slices = WHEEL_SLICES;
+  const seg = 360 / slices.length;
+
+  function spin() {
+    if (spinning) return;
+    setSpinning(true);
+    setChosen(null);
+    const pick = Math.floor(Math.random() * slices.length);
+    // Pointer at top (0deg). Slice center angles increase clockwise.
+    const target = 360 * 6 + (360 - (pick * seg + seg / 2));
+    setRotation(target);
+    setTimeout(() => {
+      setChosen(pick);
+      setSpinning(false);
+    }, 4200);
+  }
+
+  // Build conic-gradient background.
+  const conic = slices
+    .map((s, i) => `${s.color} ${i * seg}deg ${(i + 1) * seg}deg`)
+    .join(", ");
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-md animate-fade-up">
+      <div className="glass-strong relative w-full max-w-md rounded-3xl p-6 sm:p-8">
+        <button onClick={onClose} className="absolute right-4 top-4 text-white/60 hover:text-white">✕</button>
+        <h3 className="text-center text-2xl font-bold">Spin the Wheel</h3>
+        <p className="mt-1 text-center text-sm text-white/70">Let fate pick your subject.</p>
+
+        <div className="relative mx-auto mt-6 h-72 w-72">
+          {/* Pointer */}
+          <div className="absolute left-1/2 top-[-6px] z-10 -translate-x-1/2">
+            <div className="h-0 w-0 border-x-[12px] border-t-[18px] border-x-transparent border-t-white drop-shadow-md" />
+          </div>
+          <div
+            className="absolute inset-0 rounded-full ring-4 ring-white/25 shadow-[0_20px_60px_-10px_rgba(0,0,0,0.6)]"
+            style={{
+              background: `conic-gradient(${conic})`,
+              transform: `rotate(${rotation}deg)`,
+              transition: spinning ? "transform 4s cubic-bezier(.15,.85,.25,1)" : "none",
+            }}
+          >
+            {slices.map((s, i) => {
+              const angle = i * seg + seg / 2;
+              return (
+                <div
+                  key={s.label}
+                  className="absolute left-1/2 top-1/2 origin-[0_0] text-center"
+                  style={{ transform: `rotate(${angle}deg) translate(-50%, -110px)` }}
+                >
+                  <div className="text-2xl" style={{ transform: `rotate(${-angle}deg)` }}>{s.emoji}</div>
+                  <div
+                    className="mt-1 text-[11px] font-bold uppercase tracking-wider text-neutral-800"
+                    style={{ transform: `rotate(${-angle}deg)` }}
+                  >
+                    {s.label}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          {/* Hub */}
+          <div className="absolute left-1/2 top-1/2 z-10 h-14 w-14 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/95 shadow-lg ring-4 ring-white/40 flex items-center justify-center text-xl">
+            🦊
+          </div>
+        </div>
+
+        <div className="mt-6 flex flex-col items-center gap-3">
+          {chosen !== null && (
+            <div className="animate-pop glass rounded-2xl px-4 py-2 text-center">
+              <div className="text-xs uppercase tracking-wider text-white/60">You landed on</div>
+              <div className="text-lg font-bold">{slices[chosen].emoji} {slices[chosen].label}</div>
+            </div>
+          )}
+          <div className="flex gap-3">
+            <button
+              onClick={spin}
+              disabled={spinning}
+              className="rounded-2xl bg-white/95 px-6 py-3 font-bold text-neutral-900 transition hover:scale-[1.02] hover:bg-white disabled:opacity-60"
+            >
+              {spinning ? "Spinning…" : chosen !== null ? "Spin again" : "Spin!"}
+            </button>
+            {chosen !== null && !spinning && (
+              <button
+                onClick={() => onPicked(slices[chosen])}
+                className="glass rounded-2xl px-6 py-3 font-semibold"
+              >
+                Start quest →
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
