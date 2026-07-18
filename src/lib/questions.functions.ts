@@ -13,6 +13,8 @@ const Input = z.object({
   random: z.boolean().optional().default(false),
   count: z.number().int().min(3).max(10).optional().default(5),
   tier: z.enum(TIERS).optional().default("balanced"),
+  language: z.string().optional().default("English"),
+  mode: z.string().optional().default(""),
 });
 
 export type DifficultyTier = (typeof TIERS)[number];
@@ -39,6 +41,7 @@ export const generateQuestions = createServerFn({ method: "POST" })
   .handler(async ({ data }): Promise<Question[]> => {
     const topic = data.random ? "a surprise topic you choose that fits the grade and subject" : data.topic;
     const ladder = LADDERS[data.tier].slice(0, data.count);
+    const modeLine = data.mode ? `- Special mode: ${data.mode}` : "";
     const prompt = `You are a patient, encouraging tutor building a ${data.count}-question learning game for a student named ${data.name}.
 
 Student context:
@@ -47,6 +50,8 @@ Student context:
 - Topic: ${topic}
 - Target exam / goal: ${data.exam || "general learning"}
 - Overall difficulty tier: ${data.tier}
+- Output language: ${data.language} (write EVERY question, option, explanation and fun fact in ${data.language})
+${modeLine}
 
 Generate EXACTLY ${data.count} multiple-choice questions that TEACH the concept progressively. Difficulty per question in order: ${ladder.join(", ")}. Each question must:
 - Have 4 options

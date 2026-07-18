@@ -11,14 +11,28 @@ export const Route = createFileRoute("/")({
 
 type Stage = "setup" | "playing" | "results";
 
-const SUBJECTS = ["Math", "Science", "English", "History", "Geography", "Coding", "General Knowledge"];
+const SUBJECTS = [
+  "Math", "Science", "English", "History", "Geography", "Coding",
+  "Arts", "Music", "Finance", "Economics", "Business", "Psychology",
+  "Philosophy", "Literature", "Computer Science", "Sports", "General Knowledge",
+];
 const GRADES = ["Grade 1-3", "Grade 4-6", "Grade 7-9", "Grade 10-12", "College", "Adult Learner"];
 const EXAMS = ["None", "SAT", "ACT", "GRE", "IELTS", "TOEFL", "JEE", "NEET", "UPSC", "Olympiad"];
+const LANGUAGES = ["English", "Hindi", "Spanish", "French", "German", "Portuguese", "Mandarin", "Arabic", "Japanese", "Bengali", "Tamil"];
 const TIERS: { id: DifficultyTier; label: string; hint: string }[] = [
   { id: "chill",       label: "Chill",       hint: "Warm-up pace" },
   { id: "balanced",    label: "Balanced",    hint: "Recommended" },
   { id: "challenging", label: "Challenging", hint: "Push yourself" },
   { id: "expert",      label: "Expert",      hint: "No mercy" },
+];
+
+const WHEEL_SLICES: { label: string; subject: string; topicHint: string; mode?: string; color: string; emoji: string }[] = [
+  { label: "Science",       subject: "Science",           topicHint: "surprise",                                   color: "#a7d8ff", emoji: "🔬" },
+  { label: "Sports",        subject: "Sports",            topicHint: "surprise",                                   color: "#b6e3c6", emoji: "⚽" },
+  { label: "Art",           subject: "Arts",              topicHint: "surprise",                                   color: "#f5c9d6", emoji: "🎨" },
+  { label: "Geography",     subject: "Geography",         topicHint: "surprise",                                   color: "#ffe1a8", emoji: "🌍" },
+  { label: "History",       subject: "History",           topicHint: "surprise",                                   color: "#d6c6f0", emoji: "🏛️" },
+  { label: "Entertainment", subject: "General Knowledge", topicHint: "Indian cinema (Bollywood) and Hollywood cinema", mode: "Fun trivia across Indian cinema (Bollywood) and Hollywood cinema — actors, films, songs, directors.", color: "#f0b4b4", emoji: "🎬" },
 ];
 
 const DIFF_META: Record<string, { label: string; icon: string }> = {
@@ -31,6 +45,7 @@ const DIFF_META: Record<string, { label: string; icon: string }> = {
 
 const SAVE_KEY = "learnquest:v2";
 const HISTORY_KEY = "learnquest:history:v1";
+const REVIEW_KEY = "learnquest:review:v1";
 
 type SavedState = {
   stage: Stage;
@@ -41,6 +56,7 @@ type SavedState = {
   exam: string;
   count: number;
   tier: DifficultyTier;
+  language: string;
   questions: Question[];
   current: number;
   picks: (number | null)[];
@@ -60,6 +76,15 @@ type HistoryEntry = {
   score: number;
 };
 
+type ReviewItem = {
+  q: Question;
+  subject: string;
+  topic: string;
+  dueAt: number;      // ms epoch
+  interval: number;   // days
+  addedAt: number;
+};
+
 function loadSaved(): SavedState | null {
   if (typeof window === "undefined") return null;
   try {
@@ -74,6 +99,26 @@ function loadHistory(): HistoryEntry[] {
     return raw ? (JSON.parse(raw) as HistoryEntry[]) : [];
   } catch { return []; }
 }
+function loadReview(): ReviewItem[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(REVIEW_KEY);
+    return raw ? (JSON.parse(raw) as ReviewItem[]) : [];
+  } catch { return []; }
+}
+function saveReview(items: ReviewItem[]) {
+  try { localStorage.setItem(REVIEW_KEY, JSON.stringify(items.slice(0, 60))); } catch { /* quota */ }
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function autoAdjustTier(current: DifficultyTier, pct: number): DifficultyTier {
+  const order: DifficultyTier[] = ["chill", "balanced", "challenging", "expert"];
+  const idx = order.indexOf(current);
+  if (pct >= 85 && idx < order.length - 1) return order[idx + 1];
+  if (pct <= 40 && idx > 0) return order[idx - 1];
+  return current;
+}
 
 function LearnQuest() {
   const [stage, setStage] = useState<Stage>("setup");
@@ -84,6 +129,7 @@ function LearnQuest() {
   const [exam, setExam] = useState(EXAMS[0]);
   const [count, setCount] = useState(5);
   const [tier, setTier] = useState<DifficultyTier>("balanced");
+  const [language, setLanguage] = useState("English");
   const [loading, setLoading] = useState(false);
 
   const [questions, setQuestions] = useState<Question[]>([]);
@@ -92,10 +138,13 @@ function LearnQuest() {
   const [locked, setLocked] = useState<number | null>(null);
   const [score, setScore] = useState(0);
   const [streak, setStreak] = useState(0);
+  const [isReview, setIsReview] = useState(false);
 
   const [history, setHistory] = useState<HistoryEntry[]>([]);
+  const [reviewDeck, setReviewDeck] = useState<ReviewItem[]>([]);
   const [hydrated, setHydrated] = useState(false);
   const [resumeAvailable, setResumeAvailable] = useState(false);
+  const [wheelOpen, setWheelOpen] = useState(false);
 
   const gen = useServerFn(generateQuestions);
 
@@ -110,41 +159,68 @@ function LearnQuest() {
       if (saved.exam) setExam(saved.exam);
       if (saved.count) setCount(saved.count);
       if (saved.tier) setTier(saved.tier);
+      if (saved.language) setLanguage(saved.language);
       if (saved.stage === "playing" && saved.questions?.length) {
         setResumeAvailable(true);
       }
     }
     setHistory(loadHistory());
+    setReviewDeck(loadReview());
     setHydrated(true);
   }, []);
 
   // Persist state after hydration
   useEffect(() => {
     if (!hydrated) return;
-    const s: SavedState = { stage, name, grade, subject, topic, exam, count, tier, questions, current, picks, locked, score, streak };
+    const s: SavedState = { stage, name, grade, subject, topic, exam, count, tier, language, questions, current, picks, locked, score, streak };
     try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch { /* quota */ }
-  }, [hydrated, stage, name, grade, subject, topic, exam, count, tier, questions, current, picks, locked, score, streak]);
+  }, [hydrated, stage, name, grade, subject, topic, exam, count, tier, language, questions, current, picks, locked, score, streak]);
 
-  async function startGame(random: boolean) {
+  async function startGame(opts: { random?: boolean; subjectOverride?: string; topicOverride?: string; mode?: string } = {}) {
     if (!name.trim()) { toast.error("Please enter your name to begin."); return; }
-    if (!random && !topic.trim()) { toast.error("Type a topic or hit Random Play."); return; }
+    const random = !!opts.random;
+    const effectiveSubject = opts.subjectOverride ?? subject;
+    const effectiveTopic = opts.topicOverride ?? topic;
+    if (!random && !effectiveTopic.trim()) { toast.error("Type a topic or hit Random Play."); return; }
+    if (opts.subjectOverride) setSubject(opts.subjectOverride);
+    if (opts.topicOverride !== undefined) setTopic(opts.topicOverride);
     setLoading(true);
     try {
       const qs = await gen({ data: {
-        name: name.trim(), grade, subject,
-        topic: random ? "surprise" : topic.trim(),
+        name: name.trim(), grade, subject: effectiveSubject,
+        topic: random ? "surprise" : effectiveTopic.trim(),
         exam: exam === "None" ? "" : exam,
-        random, count, tier,
+        random, count, tier, language,
+        mode: opts.mode ?? "",
       }});
       setQuestions(qs);
       setCurrent(0);
       setPicks(new Array(qs.length).fill(null));
       setLocked(null); setScore(0); setStreak(0);
+      setIsReview(false);
       setStage("playing");
       setResumeAvailable(false);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not build the quest. Try again.");
     } finally { setLoading(false); }
+  }
+
+  function startReview() {
+    const now = Date.now();
+    const due = reviewDeck.filter(r => r.dueAt <= now).slice(0, Math.max(3, count));
+    if (due.length < 3) {
+      toast.error("Not enough due items yet — keep playing to build your review deck.");
+      return;
+    }
+    // Relevel questions 1..N and shuffle option order lightly (keep as-is for simplicity).
+    const qs: Question[] = due.map((r, i) => ({ ...r.q, level: i + 1 }));
+    setQuestions(qs);
+    setCurrent(0);
+    setPicks(new Array(qs.length).fill(null));
+    setLocked(null); setScore(0); setStreak(0);
+    setIsReview(true);
+    setStage("playing");
+    toast.success(`Review session — ${qs.length} due card${qs.length === 1 ? "" : "s"}.`);
   }
 
   function resume() {
@@ -178,17 +254,67 @@ function LearnQuest() {
     });
   }
 
+  function finalizeReviewDeck(finalPicks: (number | null)[]) {
+    const now = Date.now();
+    let deck = [...reviewDeck];
+
+    if (isReview) {
+      // Update ease/interval for the reviewed items.
+      const reviewedIds = new Set(questions.map(q => q.question));
+      deck = deck.map(item => {
+        if (!reviewedIds.has(item.q.question)) return item;
+        const idx = questions.findIndex(q => q.question === item.q.question);
+        const right = idx >= 0 && finalPicks[idx] === item.q.answerIndex;
+        const nextInterval = right ? Math.min(30, Math.max(1, item.interval * 2)) : 1;
+        return { ...item, interval: nextInterval, dueAt: now + nextInterval * DAY_MS };
+      });
+      // Drop items answered right AND already mature.
+      deck = deck.filter(item => {
+        const idx = questions.findIndex(q => q.question === item.q.question);
+        const right = idx >= 0 && finalPicks[idx] === item.q.answerIndex;
+        return !(right && item.interval >= 21);
+      });
+    } else {
+      // Add missed questions from this quest.
+      const misses: ReviewItem[] = questions
+        .map((q, i) => ({ q, i }))
+        .filter(({ q, i }) => finalPicks[i] !== null && finalPicks[i] !== q.answerIndex)
+        .map(({ q }) => ({
+          q, subject, topic: topic || "Surprise",
+          dueAt: now + DAY_MS, interval: 1, addedAt: now,
+        }));
+      // De-duplicate by question text.
+      const existing = new Set(deck.map(d => d.q.question));
+      for (const m of misses) if (!existing.has(m.q.question)) deck.unshift(m);
+    }
+    setReviewDeck(deck);
+    saveReview(deck);
+  }
+
   function nextLevel() {
     if (current + 1 >= questions.length) {
-      // finalize + push history
-      const correct = questions.filter((q, i) => picks[i] === q.answerIndex).length;
-      const entry: HistoryEntry = {
-        at: Date.now(), name, subject, topic: topic || "Surprise", tier,
-        correct, total: questions.length, score,
-      };
-      const nextHistory = [entry, ...history].slice(0, 20);
-      setHistory(nextHistory);
-      try { localStorage.setItem(HISTORY_KEY, JSON.stringify(nextHistory)); } catch { /* quota */ }
+      const finalPicks = picks;
+      const correct = questions.filter((q, i) => finalPicks[i] === q.answerIndex).length;
+      const pct = Math.round((correct / questions.length) * 100);
+
+      if (!isReview) {
+        const entry: HistoryEntry = {
+          at: Date.now(), name, subject, topic: topic || "Surprise", tier,
+          correct, total: questions.length, score,
+        };
+        const nextHistory = [entry, ...history].slice(0, 20);
+        setHistory(nextHistory);
+        try { localStorage.setItem(HISTORY_KEY, JSON.stringify(nextHistory)); } catch { /* quota */ }
+
+        // Auto-adjust difficulty for the NEXT quest.
+        const next = autoAdjustTier(tier, pct);
+        if (next !== tier) {
+          setTier(next);
+          toast(`Difficulty auto-tuned → ${next}`, { description: `Based on ${pct}% accuracy.` });
+        }
+      }
+
+      finalizeReviewDeck(finalPicks);
       setStage("results");
       return;
     }
@@ -199,12 +325,17 @@ function LearnQuest() {
   function reset() {
     setStage("setup"); setQuestions([]); setCurrent(0); setPicks([]);
     setLocked(null); setScore(0); setStreak(0);
+    setIsReview(false);
     setResumeAvailable(false);
   }
 
   function clearHistory() {
     setHistory([]);
     try { localStorage.removeItem(HISTORY_KEY); } catch { /* noop */ }
+  }
+  function clearReview() {
+    setReviewDeck([]);
+    try { localStorage.removeItem(REVIEW_KEY); } catch { /* noop */ }
   }
 
   return (
@@ -228,12 +359,29 @@ function LearnQuest() {
               exam={exam} setExam={setExam}
               count={count} setCount={setCount}
               tier={tier} setTier={setTier}
+              language={language} setLanguage={setLanguage}
               loading={loading}
-              onStart={() => startGame(false)}
-              onRandom={() => startGame(true)}
+              onStart={() => startGame({ random: false })}
+              onRandom={() => setWheelOpen(true)}
             />
+            <ReviewPanel deck={reviewDeck} onStart={startReview} onClear={clearReview} />
             {history.length > 0 && <HistoryPanel history={history} onClear={clearHistory} />}
           </>
+        )}
+
+        {wheelOpen && (
+          <SpinWheelModal
+            onClose={() => setWheelOpen(false)}
+            onPicked={(slice) => {
+              setWheelOpen(false);
+              void startGame({
+                random: true,
+                subjectOverride: slice.subject,
+                topicOverride: slice.topicHint,
+                mode: slice.mode,
+              });
+            }}
+          />
         )}
 
         {stage === "playing" && questions.length > 0 && (
@@ -328,6 +476,7 @@ function SetupScreen(props: {
   exam: string; setExam: (v: string) => void;
   count: number; setCount: (v: number) => void;
   tier: DifficultyTier; setTier: (v: DifficultyTier) => void;
+  language: string; setLanguage: (v: string) => void;
   loading: boolean;
   onStart: () => void; onRandom: () => void;
 }) {
@@ -370,9 +519,14 @@ function SetupScreen(props: {
             />
           </Field>
 
-          <Field label="Exam you're prepping for (optional)">
-            <Select value={props.exam} onChange={props.setExam} options={EXAMS} />
-          </Field>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Exam you're prepping for (optional)">
+              <Select value={props.exam} onChange={props.setExam} options={EXAMS} />
+            </Field>
+            <Field label="Question language">
+              <Select value={props.language} onChange={props.setLanguage} options={LANGUAGES} />
+            </Field>
+          </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label={`Questions per quest: ${props.count}`}>
@@ -840,5 +994,170 @@ function ExtrasSection() {
         ))}
       </div>
     </section>
+  );
+}
+
+/* ─────────────────────────  SPACED REPETITION  ───────────────────────── */
+
+function ReviewPanel({ deck, onStart, onClear }: { deck: ReviewItem[]; onStart: () => void; onClear: () => void }) {
+  const now = Date.now();
+  const due = deck.filter(r => r.dueAt <= now);
+  const upcoming = deck.length - due.length;
+  // Weakest topics = topics with most items in the deck.
+  const byTopic = new Map<string, number>();
+  for (const r of deck) {
+    const key = `${r.subject} · ${r.topic}`;
+    byTopic.set(key, (byTopic.get(key) ?? 0) + 1);
+  }
+  const weakest = [...byTopic.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4);
+
+  if (deck.length === 0) {
+    return (
+      <section className="glass animate-fade-up rounded-3xl p-6">
+        <h3 className="text-lg font-bold">Spaced repetition · Review Room</h3>
+        <p className="mt-1 text-sm text-white/65">
+          Play a quest first — any question you miss will land here on a smart schedule so weak spots come back for quick practice.
+        </p>
+      </section>
+    );
+  }
+
+  return (
+    <section className="glass-strong animate-fade-up rounded-3xl p-6">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="text-lg font-bold">Spaced repetition · Review Room</h3>
+          <p className="text-sm text-white/65">
+            {due.length} due now · {upcoming} scheduled for later
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <button
+            disabled={due.length < 3}
+            onClick={onStart}
+            className="rounded-2xl bg-white/95 px-4 py-2 text-sm font-bold text-neutral-900 transition hover:scale-[1.02] hover:bg-white disabled:opacity-50"
+          >
+            {due.length < 3 ? `Need ${3 - due.length} more` : `Start Quick Review →`}
+          </button>
+          <button onClick={onClear} className="text-xs text-white/60 hover:text-white/90">Clear</button>
+        </div>
+      </div>
+      {weakest.length > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {weakest.map(([label, n]) => (
+            <span key={label} className="glass rounded-full px-3 py-1 text-xs text-white/80">
+              {label} <span className="ml-1 text-white/50">× {n}</span>
+            </span>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/* ─────────────────────────  SPIN WHEEL  ───────────────────────── */
+
+function SpinWheelModal({ onClose, onPicked }: {
+  onClose: () => void;
+  onPicked: (slice: typeof WHEEL_SLICES[number]) => void;
+}) {
+  const [rotation, setRotation] = useState(0);
+  const [spinning, setSpinning] = useState(false);
+  const [chosen, setChosen] = useState<number | null>(null);
+
+  const slices = WHEEL_SLICES;
+  const seg = 360 / slices.length;
+
+  function spin() {
+    if (spinning) return;
+    setSpinning(true);
+    setChosen(null);
+    const pick = Math.floor(Math.random() * slices.length);
+    // Pointer at top (0deg). Slice center angles increase clockwise.
+    const target = 360 * 6 + (360 - (pick * seg + seg / 2));
+    setRotation(target);
+    setTimeout(() => {
+      setChosen(pick);
+      setSpinning(false);
+    }, 4200);
+  }
+
+  // Build conic-gradient background.
+  const conic = slices
+    .map((s, i) => `${s.color} ${i * seg}deg ${(i + 1) * seg}deg`)
+    .join(", ");
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-md animate-fade-up">
+      <div className="glass-strong relative w-full max-w-md rounded-3xl p-6 sm:p-8">
+        <button onClick={onClose} className="absolute right-4 top-4 text-white/60 hover:text-white">✕</button>
+        <h3 className="text-center text-2xl font-bold">Spin the Wheel</h3>
+        <p className="mt-1 text-center text-sm text-white/70">Let fate pick your subject.</p>
+
+        <div className="relative mx-auto mt-6 h-72 w-72">
+          {/* Pointer */}
+          <div className="absolute left-1/2 top-[-6px] z-10 -translate-x-1/2">
+            <div className="h-0 w-0 border-x-[12px] border-t-[18px] border-x-transparent border-t-white drop-shadow-md" />
+          </div>
+          <div
+            className="absolute inset-0 rounded-full ring-4 ring-white/25 shadow-[0_20px_60px_-10px_rgba(0,0,0,0.6)]"
+            style={{
+              background: `conic-gradient(${conic})`,
+              transform: `rotate(${rotation}deg)`,
+              transition: spinning ? "transform 4s cubic-bezier(.15,.85,.25,1)" : "none",
+            }}
+          >
+            {slices.map((s, i) => {
+              const angle = i * seg + seg / 2;
+              return (
+                <div
+                  key={s.label}
+                  className="absolute left-1/2 top-1/2 origin-[0_0] text-center"
+                  style={{ transform: `rotate(${angle}deg) translate(-50%, -110px)` }}
+                >
+                  <div className="text-2xl" style={{ transform: `rotate(${-angle}deg)` }}>{s.emoji}</div>
+                  <div
+                    className="mt-1 text-[11px] font-bold uppercase tracking-wider text-neutral-800"
+                    style={{ transform: `rotate(${-angle}deg)` }}
+                  >
+                    {s.label}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+          {/* Hub */}
+          <div className="absolute left-1/2 top-1/2 z-10 h-14 w-14 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/95 shadow-lg ring-4 ring-white/40 flex items-center justify-center text-xl">
+            🦊
+          </div>
+        </div>
+
+        <div className="mt-6 flex flex-col items-center gap-3">
+          {chosen !== null && (
+            <div className="animate-pop glass rounded-2xl px-4 py-2 text-center">
+              <div className="text-xs uppercase tracking-wider text-white/60">You landed on</div>
+              <div className="text-lg font-bold">{slices[chosen].emoji} {slices[chosen].label}</div>
+            </div>
+          )}
+          <div className="flex gap-3">
+            <button
+              onClick={spin}
+              disabled={spinning}
+              className="rounded-2xl bg-white/95 px-6 py-3 font-bold text-neutral-900 transition hover:scale-[1.02] hover:bg-white disabled:opacity-60"
+            >
+              {spinning ? "Spinning…" : chosen !== null ? "Spin again" : "Spin!"}
+            </button>
+            {chosen !== null && !spinning && (
+              <button
+                onClick={() => onPicked(slices[chosen])}
+                className="glass rounded-2xl px-6 py-3 font-semibold"
+              >
+                Start quest →
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
