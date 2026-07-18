@@ -56,6 +56,7 @@ type SavedState = {
   exam: string;
   count: number;
   tier: DifficultyTier;
+  language: string;
   questions: Question[];
   current: number;
   picks: (number | null)[];
@@ -75,6 +76,15 @@ type HistoryEntry = {
   score: number;
 };
 
+type ReviewItem = {
+  q: Question;
+  subject: string;
+  topic: string;
+  dueAt: number;      // ms epoch
+  interval: number;   // days
+  addedAt: number;
+};
+
 function loadSaved(): SavedState | null {
   if (typeof window === "undefined") return null;
   try {
@@ -88,6 +98,26 @@ function loadHistory(): HistoryEntry[] {
     const raw = localStorage.getItem(HISTORY_KEY);
     return raw ? (JSON.parse(raw) as HistoryEntry[]) : [];
   } catch { return []; }
+}
+function loadReview(): ReviewItem[] {
+  if (typeof window === "undefined") return [];
+  try {
+    const raw = localStorage.getItem(REVIEW_KEY);
+    return raw ? (JSON.parse(raw) as ReviewItem[]) : [];
+  } catch { return []; }
+}
+function saveReview(items: ReviewItem[]) {
+  try { localStorage.setItem(REVIEW_KEY, JSON.stringify(items.slice(0, 60))); } catch { /* quota */ }
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function autoAdjustTier(current: DifficultyTier, pct: number): DifficultyTier {
+  const order: DifficultyTier[] = ["chill", "balanced", "challenging", "expert"];
+  const idx = order.indexOf(current);
+  if (pct >= 85 && idx < order.length - 1) return order[idx + 1];
+  if (pct <= 40 && idx > 0) return order[idx - 1];
+  return current;
 }
 
 function LearnQuest() {
