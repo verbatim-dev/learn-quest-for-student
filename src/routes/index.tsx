@@ -383,8 +383,6 @@ function LearnQuest() {
             }}
           />
         )}
-          </>
-        )}
 
         {stage === "playing" && questions.length > 0 && (
           <PlayScreen
