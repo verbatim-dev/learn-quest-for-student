@@ -519,9 +519,14 @@ function SetupScreen(props: {
             />
           </Field>
 
-          <Field label="Exam you're prepping for (optional)">
-            <Select value={props.exam} onChange={props.setExam} options={EXAMS} />
-          </Field>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label="Exam you're prepping for (optional)">
+              <Select value={props.exam} onChange={props.setExam} options={EXAMS} />
+            </Field>
+            <Field label="Question language">
+              <Select value={props.language} onChange={props.setLanguage} options={LANGUAGES} />
+            </Field>
+          </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label={`Questions per quest: ${props.count}`}>
