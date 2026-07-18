@@ -11,14 +11,28 @@ export const Route = createFileRoute("/")({
 
 type Stage = "setup" | "playing" | "results";
 
-const SUBJECTS = ["Math", "Science", "English", "History", "Geography", "Coding", "General Knowledge"];
+const SUBJECTS = [
+  "Math", "Science", "English", "History", "Geography", "Coding",
+  "Arts", "Music", "Finance", "Economics", "Business", "Psychology",
+  "Philosophy", "Literature", "Computer Science", "Sports", "General Knowledge",
+];
 const GRADES = ["Grade 1-3", "Grade 4-6", "Grade 7-9", "Grade 10-12", "College", "Adult Learner"];
 const EXAMS = ["None", "SAT", "ACT", "GRE", "IELTS", "TOEFL", "JEE", "NEET", "UPSC", "Olympiad"];
+const LANGUAGES = ["English", "Hindi", "Spanish", "French", "German", "Portuguese", "Mandarin", "Arabic", "Japanese", "Bengali", "Tamil"];
 const TIERS: { id: DifficultyTier; label: string; hint: string }[] = [
   { id: "chill",       label: "Chill",       hint: "Warm-up pace" },
   { id: "balanced",    label: "Balanced",    hint: "Recommended" },
   { id: "challenging", label: "Challenging", hint: "Push yourself" },
   { id: "expert",      label: "Expert",      hint: "No mercy" },
+];
+
+const WHEEL_SLICES: { label: string; subject: string; topicHint: string; mode?: string; color: string; emoji: string }[] = [
+  { label: "Science",       subject: "Science",           topicHint: "surprise",                                   color: "#a7d8ff", emoji: "🔬" },
+  { label: "Sports",        subject: "Sports",            topicHint: "surprise",                                   color: "#b6e3c6", emoji: "⚽" },
+  { label: "Art",           subject: "Arts",              topicHint: "surprise",                                   color: "#f5c9d6", emoji: "🎨" },
+  { label: "Geography",     subject: "Geography",         topicHint: "surprise",                                   color: "#ffe1a8", emoji: "🌍" },
+  { label: "History",       subject: "History",           topicHint: "surprise",                                   color: "#d6c6f0", emoji: "🏛️" },
+  { label: "Entertainment", subject: "General Knowledge", topicHint: "Indian cinema (Bollywood) and Hollywood cinema", mode: "Fun trivia across Indian cinema (Bollywood) and Hollywood cinema — actors, films, songs, directors.", color: "#f0b4b4", emoji: "🎬" },
 ];
 
 const DIFF_META: Record<string, { label: string; icon: string }> = {
@@ -31,6 +45,7 @@ const DIFF_META: Record<string, { label: string; icon: string }> = {
 
 const SAVE_KEY = "learnquest:v2";
 const HISTORY_KEY = "learnquest:history:v1";
+const REVIEW_KEY = "learnquest:review:v1";
 
 type SavedState = {
   stage: Stage;
