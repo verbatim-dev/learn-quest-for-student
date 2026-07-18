@@ -13,6 +13,8 @@ const Input = z.object({
   random: z.boolean().optional().default(false),
   count: z.number().int().min(3).max(10).optional().default(5),
   tier: z.enum(TIERS).optional().default("balanced"),
+  language: z.string().optional().default("English"),
+  mode: z.string().optional().default(""),
 });
 
 export type DifficultyTier = (typeof TIERS)[number];
