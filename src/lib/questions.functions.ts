@@ -11,10 +11,12 @@ const Input = z.object({
   topic: z.string().min(1),
   exam: z.string().optional().default(""),
   random: z.boolean().optional().default(false),
-  count: z.number().int().min(3).max(10).optional().default(5),
+  count: z.number().int().min(3).max(50).optional().default(5),
   tier: z.enum(TIERS).optional().default("balanced"),
   language: z.string().optional().default("English"),
   mode: z.string().optional().default(""),
+  syllabus: z.enum(["topic", "full"]).optional().default("topic"),
+  forbidQuestions: z.array(z.string()).optional().default([]),
 });
 
 export type DifficultyTier = (typeof TIERS)[number];
@@ -29,34 +31,66 @@ export type Question = {
   funFact?: string;
 };
 
-const LADDERS: Record<DifficultyTier, Question["difficulty"][]> = {
-  chill:       ["easy", "easy", "medium", "medium", "medium", "hard", "hard", "hard", "hard", "expert"],
-  balanced:    ["easy", "medium", "medium", "hard", "hard", "expert", "expert", "master", "master", "master"],
-  challenging: ["medium", "medium", "hard", "hard", "expert", "expert", "master", "master", "master", "master"],
-  expert:      ["hard", "hard", "expert", "expert", "master", "master", "master", "master", "master", "master"],
+const BASE_LADDERS: Record<DifficultyTier, Question["difficulty"][]> = {
+  chill:       ["easy", "easy", "medium", "medium", "hard"],
+  balanced:    ["easy", "medium", "hard", "expert", "master"],
+  challenging: ["medium", "hard", "expert", "master", "master"],
+  expert:      ["hard", "expert", "master", "master", "master"],
 };
+
+// Expand base 5-step ladder to N items, stretching evenly.
+function buildLadder(tier: DifficultyTier, count: number, examBoost: boolean): Question["difficulty"][] {
+  const base = examBoost
+    ? (["hard", "expert", "master", "master", "master"] as Question["difficulty"][])
+    : BASE_LADDERS[tier];
+  const out: Question["difficulty"][] = [];
+  for (let i = 0; i < count; i++) {
+    const t = count === 1 ? 0 : i / (count - 1);
+    const idx = Math.min(base.length - 1, Math.floor(t * base.length));
+    out.push(base[idx]);
+  }
+  return out;
+}
 
 export const generateQuestions = createServerFn({ method: "POST" })
   .inputValidator((v: unknown) => Input.parse(v))
   .handler(async ({ data }): Promise<Question[]> => {
     const topic = data.random ? "a surprise topic you choose that fits the grade and subject" : data.topic;
-    const ladder = LADDERS[data.tier].slice(0, data.count);
+    const examSet = !!data.exam;
+    const ladder = buildLadder(data.tier, data.count, examSet);
     const modeLine = data.mode ? `- Special mode: ${data.mode}` : "";
+    const syllabusLine = data.syllabus === "full"
+      ? `- Coverage: FULL SYLLABUS for the selected subject at grade "${data.grade}". Sweep across the whole syllabus (multiple sub-topics), don't drill one topic.`
+      : `- Coverage: focused on the topic "${topic}".`;
+
+    const examLine = examSet
+      ? `- Target exam: ${data.exam}. CRITICAL RULES:
+    * Every question MUST fall inside the OFFICIAL SYLLABUS of ${data.exam}. Do NOT use out-of-syllabus material.
+    * Match the STYLE, DEPTH and TOUGHNESS of real ${data.exam} questions.
+    * Overall difficulty is HIGH — even "easy" here is exam-tier hard. Use multi-step reasoning, tricky distractors, application not recall.
+    * If the subject "${data.subject}" is NOT part of ${data.exam}'s syllabus, pick the closest in-syllabus subject and note it briefly in the first explanation.`
+      : `- Target exam: general learning.`;
+
+    const forbidLine = data.forbidQuestions.length > 0
+      ? `\nFORBIDDEN — do NOT repeat, paraphrase, or reuse any of these previously-seen question stems (write completely fresh questions):\n${data.forbidQuestions.slice(-80).map((q, i) => `  ${i + 1}. ${q.slice(0, 160)}`).join("\n")}`
+      : "";
+
     const prompt = `You are a patient, encouraging tutor building a ${data.count}-question learning game for a student named ${data.name}.
 
 Student context:
 - Grade / Level: ${data.grade}
 - Subject: ${data.subject}
-- Topic: ${topic}
-- Target exam / goal: ${data.exam || "general learning"}
-- Overall difficulty tier: ${data.tier}
+${syllabusLine}
+- Topic seed: ${topic}
+${examLine}
+- Overall difficulty tier: ${data.tier}${examSet ? " (auto-boosted for exam)" : ""}
 - Output language: ${data.language} (write EVERY question, option, explanation and fun fact in ${data.language})
-${modeLine}
+${modeLine}${forbidLine}
 
 Generate EXACTLY ${data.count} multiple-choice questions that TEACH the concept progressively. Difficulty per question in order: ${ladder.join(", ")}. Each question must:
-- Have 4 options
-- Have exactly one correct answer
-- Include a clear, friendly step-by-step explanation of WHY the correct answer is right and why the common wrong answers are tempting but wrong
+- Have 4 options, exactly one correct
+- Be UNIQUE — no duplicates or near-duplicates within this set
+- Include a clear, friendly step-by-step explanation of WHY the correct answer is right and why tempting wrong ones are wrong
 - Include a short fun fact or memory tip
 
 Return ONLY valid JSON (no markdown fences):
@@ -79,13 +113,23 @@ Return ONLY valid JSON (no markdown fences):
       const m = content.match(/\{[\s\S]*\}/);
       parsed = m ? JSON.parse(m[0]) : { questions: [] };
     }
-    const qs = (parsed.questions || []).slice(0, data.count).map((q, i) => ({
+    // De-dupe by question stem within the response.
+    const seen = new Set<string>();
+    const cleaned: Question[] = [];
+    for (const q of parsed.questions || []) {
+      const key = (q.question || "").trim().toLowerCase();
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      cleaned.push(q);
+      if (cleaned.length >= data.count) break;
+    }
+    const qs = cleaned.map((q, i) => ({
       ...q,
       level: i + 1,
       difficulty: ladder[i] ?? "easy",
       options: q.options?.slice(0, 4) ?? [],
       answerIndex: Math.max(0, Math.min(3, q.answerIndex ?? 0)),
     }));
-    if (qs.length < data.count) throw new Error("AI returned fewer questions than requested. Please retry.");
+    if (qs.length < data.count) throw new Error(`AI returned only ${qs.length}/${data.count} unique questions. Please retry.`);
     return qs;
   });
