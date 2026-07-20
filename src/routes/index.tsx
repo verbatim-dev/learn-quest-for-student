@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useMemo, useState } from "react";
 import { toast, Toaster } from "sonner";
+import jsPDF from "jspdf";
 import { generateQuestions, type DifficultyTier, type Question } from "@/lib/questions.functions";
 import { cn } from "@/lib/utils";
 
@@ -10,20 +11,44 @@ export const Route = createFileRoute("/")({
 });
 
 type Stage = "setup" | "playing" | "results";
+type Syllabus = "topic" | "full";
 
 const SUBJECTS = [
-  "Math", "Science", "English", "History", "Geography", "Coding",
+  "Math", "Science", "Physics", "Chemistry", "Biology",
+  "English", "Hindi", "History", "Geography", "Sociology", "Coding",
   "Arts", "Music", "Finance", "Economics", "Business", "Psychology",
   "Philosophy", "Literature", "Computer Science", "Sports", "General Knowledge",
 ];
-const GRADES = ["Grade 1-3", "Grade 4-6", "Grade 7-9", "Grade 10-12", "College", "Adult Learner"];
-const EXAMS = ["None", "SAT", "ACT", "GRE", "IELTS", "TOEFL", "JEE", "NEET", "UPSC", "Olympiad"];
+const GRADES = [
+  "Grade 1", "Grade 2", "Grade 3", "Grade 4", "Grade 5", "Grade 6",
+  "Grade 7", "Grade 8", "Grade 9", "Grade 10", "Grade 11", "Grade 12",
+  "College", "Adult Learner",
+];
+const EXAMS = [
+  "None",
+  // India
+  "JEE", "NEET", "UPSC", "CAT", "GATE", "NET-JRF", "TET", "CLAT", "Olympiad",
+  // International
+  "SAT", "ACT", "GRE", "GMAT", "LSAT", "MCAT", "IELTS", "TOEFL",
+  "A-Levels", "IB Diploma", "AP Exams",
+];
 const LANGUAGES = ["English", "Hindi", "Spanish", "French", "German", "Portuguese", "Mandarin", "Arabic", "Japanese", "Bengali", "Tamil"];
 const TIERS: { id: DifficultyTier; label: string; hint: string }[] = [
   { id: "chill",       label: "Chill",       hint: "Warm-up pace" },
   { id: "balanced",    label: "Balanced",    hint: "Recommended" },
   { id: "challenging", label: "Challenging", hint: "Push yourself" },
   { id: "expert",      label: "Expert",      hint: "No mercy" },
+];
+
+const CHARACTERS: { id: string; emoji: string; name: string }[] = [
+  { id: "fox",     emoji: "🦊", name: "Foxy"   },
+  { id: "panda",   emoji: "🐼", name: "Pip"    },
+  { id: "frog",    emoji: "🐸", name: "Ribbit" },
+  { id: "cat",     emoji: "🐱", name: "Mochi"  },
+  { id: "owl",     emoji: "🦉", name: "Hoot"   },
+  { id: "bunny",   emoji: "🐰", name: "Bloom"  },
+  { id: "dragon",  emoji: "🐲", name: "Ember"  },
+  { id: "penguin", emoji: "🐧", name: "Waddle" },
 ];
 
 const WHEEL_SLICES: { label: string; subject: string; topicHint: string; mode?: string; color: string; emoji: string }[] = [
@@ -43,71 +68,39 @@ const DIFF_META: Record<string, { label: string; icon: string }> = {
   master: { label: "Master",   icon: "●" },
 };
 
-const SAVE_KEY = "learnquest:v2";
-const HISTORY_KEY = "learnquest:history:v1";
-const REVIEW_KEY = "learnquest:review:v1";
+const SAVE_KEY    = "learnquest:v3";
+const HISTORY_KEY = "learnquest:history:v2";
+const REVIEW_KEY  = "learnquest:review:v1";
+const SEEN_KEY    = "learnquest:seen:v1";
+const CHAR_KEY    = "learnquest:char:v1";
+const CLASS_KEY   = "learnquest:class:v1";
 
 type SavedState = {
-  stage: Stage;
-  name: string;
-  grade: string;
-  subject: string;
-  topic: string;
-  exam: string;
-  count: number;
-  tier: DifficultyTier;
-  language: string;
-  questions: Question[];
-  current: number;
-  picks: (number | null)[];
-  locked: number | null;
-  score: number;
-  streak: number;
+  stage: Stage; name: string; grade: string; subject: string; topic: string;
+  exam: string; count: number; tier: DifficultyTier; language: string;
+  syllabus: Syllabus; character: string;
+  questions: Question[]; current: number; picks: (number | null)[];
+  locked: number | null; score: number; streak: number;
 };
 
 type HistoryEntry = {
-  at: number;
-  name: string;
-  subject: string;
-  topic: string;
-  tier: DifficultyTier;
-  correct: number;
-  total: number;
-  score: number;
+  at: number; name: string; subject: string; topic: string; tier: DifficultyTier;
+  correct: number; total: number; score: number; language: string; classCode?: string;
 };
 
 type ReviewItem = {
-  q: Question;
-  subject: string;
-  topic: string;
-  dueAt: number;      // ms epoch
-  interval: number;   // days
-  addedAt: number;
+  q: Question; subject: string; topic: string;
+  dueAt: number; interval: number; addedAt: number;
+  attempts: number; hits: number;
 };
 
-function loadSaved(): SavedState | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = localStorage.getItem(SAVE_KEY);
-    return raw ? (JSON.parse(raw) as SavedState) : null;
-  } catch { return null; }
+function safeLoad<T>(key: string, fallback: T): T {
+  if (typeof window === "undefined") return fallback;
+  try { const raw = localStorage.getItem(key); return raw ? (JSON.parse(raw) as T) : fallback; }
+  catch { return fallback; }
 }
-function loadHistory(): HistoryEntry[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = localStorage.getItem(HISTORY_KEY);
-    return raw ? (JSON.parse(raw) as HistoryEntry[]) : [];
-  } catch { return []; }
-}
-function loadReview(): ReviewItem[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = localStorage.getItem(REVIEW_KEY);
-    return raw ? (JSON.parse(raw) as ReviewItem[]) : [];
-  } catch { return []; }
-}
-function saveReview(items: ReviewItem[]) {
-  try { localStorage.setItem(REVIEW_KEY, JSON.stringify(items.slice(0, 60))); } catch { /* quota */ }
+function safeSave(key: string, value: unknown) {
+  try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* quota */ }
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -123,13 +116,15 @@ function autoAdjustTier(current: DifficultyTier, pct: number): DifficultyTier {
 function LearnQuest() {
   const [stage, setStage] = useState<Stage>("setup");
   const [name, setName] = useState("");
-  const [grade, setGrade] = useState(GRADES[1]);
+  const [grade, setGrade] = useState(GRADES[4]);
   const [subject, setSubject] = useState(SUBJECTS[0]);
   const [topic, setTopic] = useState("");
   const [exam, setExam] = useState(EXAMS[0]);
   const [count, setCount] = useState(5);
   const [tier, setTier] = useState<DifficultyTier>("balanced");
   const [language, setLanguage] = useState("English");
+  const [syllabus, setSyllabus] = useState<Syllabus>("topic");
+  const [character, setCharacter] = useState("fox");
   const [loading, setLoading] = useState(false);
 
   const [questions, setQuestions] = useState<Question[]>([]);
@@ -142,56 +137,76 @@ function LearnQuest() {
 
   const [history, setHistory] = useState<HistoryEntry[]>([]);
   const [reviewDeck, setReviewDeck] = useState<ReviewItem[]>([]);
+  const [seen, setSeen] = useState<string[]>([]);
   const [hydrated, setHydrated] = useState(false);
   const [resumeAvailable, setResumeAvailable] = useState(false);
   const [wheelOpen, setWheelOpen] = useState(false);
+  const [classCode, setClassCode] = useState<string>("");
+  const [teacherView, setTeacherView] = useState(false);
 
   const gen = useServerFn(generateQuestions);
 
-  // Load saved state on mount
   useEffect(() => {
-    const saved = loadSaved();
+    const saved = safeLoad<SavedState | null>(SAVE_KEY, null);
     if (saved) {
       if (saved.name) setName(saved.name);
-      if (saved.grade) setGrade(saved.grade);
+      if (saved.grade && GRADES.includes(saved.grade)) setGrade(saved.grade);
       if (saved.subject) setSubject(saved.subject);
       if (saved.topic) setTopic(saved.topic);
       if (saved.exam) setExam(saved.exam);
       if (saved.count) setCount(saved.count);
       if (saved.tier) setTier(saved.tier);
       if (saved.language) setLanguage(saved.language);
-      if (saved.stage === "playing" && saved.questions?.length) {
-        setResumeAvailable(true);
+      if (saved.syllabus) setSyllabus(saved.syllabus);
+      if (saved.character) setCharacter(saved.character);
+      if (saved.stage === "playing" && saved.questions?.length) setResumeAvailable(true);
+    }
+    setHistory(safeLoad<HistoryEntry[]>(HISTORY_KEY, []));
+    setReviewDeck(safeLoad<ReviewItem[]>(REVIEW_KEY, []));
+    setSeen(safeLoad<string[]>(SEEN_KEY, []));
+    const savedChar = safeLoad<string>(CHAR_KEY, "");
+    if (savedChar) setCharacter(savedChar);
+    // Class code via URL hash: #class=ABC12
+    if (typeof window !== "undefined") {
+      const m = window.location.hash.match(/class=([A-Za-z0-9-]+)/);
+      if (m) { setClassCode(m[1]); setTeacherView(true); }
+      else {
+        const c = safeLoad<string>(CLASS_KEY, "");
+        if (c) setClassCode(c);
       }
     }
-    setHistory(loadHistory());
-    setReviewDeck(loadReview());
     setHydrated(true);
   }, []);
 
-  // Persist state after hydration
   useEffect(() => {
     if (!hydrated) return;
-    const s: SavedState = { stage, name, grade, subject, topic, exam, count, tier, language, questions, current, picks, locked, score, streak };
-    try { localStorage.setItem(SAVE_KEY, JSON.stringify(s)); } catch { /* quota */ }
-  }, [hydrated, stage, name, grade, subject, topic, exam, count, tier, language, questions, current, picks, locked, score, streak]);
+    const s: SavedState = { stage, name, grade, subject, topic, exam, count, tier, language, syllabus, character, questions, current, picks, locked, score, streak };
+    safeSave(SAVE_KEY, s);
+  }, [hydrated, stage, name, grade, subject, topic, exam, count, tier, language, syllabus, character, questions, current, picks, locked, score, streak]);
+
+  useEffect(() => { if (hydrated) safeSave(CHAR_KEY, character); }, [hydrated, character]);
 
   async function startGame(opts: { random?: boolean; subjectOverride?: string; topicOverride?: string; mode?: string } = {}) {
     if (!name.trim()) { toast.error("Please enter your name to begin."); return; }
     const random = !!opts.random;
     const effectiveSubject = opts.subjectOverride ?? subject;
     const effectiveTopic = opts.topicOverride ?? topic;
-    if (!random && !effectiveTopic.trim()) { toast.error("Type a topic or hit Random Play."); return; }
+    if (!random && syllabus === "topic" && !effectiveTopic.trim()) {
+      toast.error("Type a topic, switch to Full Syllabus, or hit Random Play.");
+      return;
+    }
     if (opts.subjectOverride) setSubject(opts.subjectOverride);
     if (opts.topicOverride !== undefined) setTopic(opts.topicOverride);
     setLoading(true);
     try {
       const qs = await gen({ data: {
         name: name.trim(), grade, subject: effectiveSubject,
-        topic: random ? "surprise" : effectiveTopic.trim(),
+        topic: random ? "surprise" : (syllabus === "full" ? "full syllabus sweep" : effectiveTopic.trim()),
         exam: exam === "None" ? "" : exam,
         random, count, tier, language,
         mode: opts.mode ?? "",
+        syllabus: random ? "topic" : syllabus,
+        forbidQuestions: seen,
       }});
       setQuestions(qs);
       setCurrent(0);
@@ -207,12 +222,8 @@ function LearnQuest() {
 
   function startReview() {
     const now = Date.now();
-    const due = reviewDeck.filter(r => r.dueAt <= now).slice(0, Math.max(3, count));
-    if (due.length < 3) {
-      toast.error("Not enough due items yet — keep playing to build your review deck.");
-      return;
-    }
-    // Relevel questions 1..N and shuffle option order lightly (keep as-is for simplicity).
+    const due = reviewDeck.filter(r => r.dueAt <= now).slice(0, Math.max(3, Math.min(count, 20)));
+    if (due.length < 3) { toast.error("Not enough due items yet — keep playing to build your review deck."); return; }
     const qs: Question[] = due.map((r, i) => ({ ...r.q, level: i + 1 }));
     setQuestions(qs);
     setCurrent(0);
@@ -224,16 +235,14 @@ function LearnQuest() {
   }
 
   function resume() {
-    const saved = loadSaved();
+    const saved = safeLoad<SavedState | null>(SAVE_KEY, null);
     if (!saved) return;
     setQuestions(saved.questions);
     setCurrent(saved.current);
     setPicks(saved.picks ?? new Array(saved.questions.length).fill(null));
     setLocked(saved.locked ?? null);
-    setScore(saved.score);
-    setStreak(saved.streak);
-    setStage("playing");
-    setResumeAvailable(false);
+    setScore(saved.score); setStreak(saved.streak);
+    setStage("playing"); setResumeAvailable(false);
   }
 
   function pick(i: number) {
@@ -241,54 +250,46 @@ function LearnQuest() {
     setLocked(i);
     const q = questions[current];
     const right = i === q.answerIndex;
-    if (right) {
-      setScore(s => s + (current + 1) * 10);
-      setStreak(s => s + 1);
-    } else {
-      setStreak(0);
-    }
-    setPicks(p => {
-      const next = [...p];
-      next[current] = i;
-      return next;
-    });
+    if (right) { setScore(s => s + (current + 1) * 10); setStreak(s => s + 1); }
+    else { setStreak(0); }
+    setPicks(p => { const n = [...p]; n[current] = i; return n; });
   }
 
   function finalizeReviewDeck(finalPicks: (number | null)[]) {
     const now = Date.now();
     let deck = [...reviewDeck];
-
     if (isReview) {
-      // Update ease/interval for the reviewed items.
-      const reviewedIds = new Set(questions.map(q => q.question));
       deck = deck.map(item => {
-        if (!reviewedIds.has(item.q.question)) return item;
         const idx = questions.findIndex(q => q.question === item.q.question);
-        const right = idx >= 0 && finalPicks[idx] === item.q.answerIndex;
+        if (idx < 0) return item;
+        const right = finalPicks[idx] === item.q.answerIndex;
         const nextInterval = right ? Math.min(30, Math.max(1, item.interval * 2)) : 1;
-        return { ...item, interval: nextInterval, dueAt: now + nextInterval * DAY_MS };
+        return {
+          ...item, interval: nextInterval, dueAt: now + nextInterval * DAY_MS,
+          attempts: item.attempts + 1, hits: item.hits + (right ? 1 : 0),
+        };
       });
-      // Drop items answered right AND already mature.
       deck = deck.filter(item => {
         const idx = questions.findIndex(q => q.question === item.q.question);
-        const right = idx >= 0 && finalPicks[idx] === item.q.answerIndex;
+        if (idx < 0) return true;
+        const right = finalPicks[idx] === item.q.answerIndex;
         return !(right && item.interval >= 21);
       });
     } else {
-      // Add missed questions from this quest.
       const misses: ReviewItem[] = questions
         .map((q, i) => ({ q, i }))
         .filter(({ q, i }) => finalPicks[i] !== null && finalPicks[i] !== q.answerIndex)
         .map(({ q }) => ({
           q, subject, topic: topic || "Surprise",
           dueAt: now + DAY_MS, interval: 1, addedAt: now,
+          attempts: 1, hits: 0,
         }));
-      // De-duplicate by question text.
       const existing = new Set(deck.map(d => d.q.question));
       for (const m of misses) if (!existing.has(m.q.question)) deck.unshift(m);
     }
+    deck = deck.slice(0, 80);
     setReviewDeck(deck);
-    saveReview(deck);
+    safeSave(REVIEW_KEY, deck);
   }
 
   function nextLevel() {
@@ -296,24 +297,32 @@ function LearnQuest() {
       const finalPicks = picks;
       const correct = questions.filter((q, i) => finalPicks[i] === q.answerIndex).length;
       const pct = Math.round((correct / questions.length) * 100);
-
       if (!isReview) {
         const entry: HistoryEntry = {
-          at: Date.now(), name, subject, topic: topic || "Surprise", tier,
-          correct, total: questions.length, score,
+          at: Date.now(), name, subject, topic: topic || (syllabus === "full" ? "Full syllabus" : "Surprise"),
+          tier, correct, total: questions.length, score, language,
+          classCode: classCode || undefined,
         };
-        const nextHistory = [entry, ...history].slice(0, 20);
+        const nextHistory = [entry, ...history].slice(0, 50);
         setHistory(nextHistory);
-        try { localStorage.setItem(HISTORY_KEY, JSON.stringify(nextHistory)); } catch { /* quota */ }
+        safeSave(HISTORY_KEY, nextHistory);
 
-        // Auto-adjust difficulty for the NEXT quest.
+        // Track seen question stems (dedup)
+        const nextSeen = [...seen];
+        for (const q of questions) {
+          const stem = q.question.trim();
+          if (stem && !nextSeen.includes(stem)) nextSeen.push(stem);
+        }
+        const trimmed = nextSeen.slice(-300);
+        setSeen(trimmed);
+        safeSave(SEEN_KEY, trimmed);
+
         const next = autoAdjustTier(tier, pct);
         if (next !== tier) {
           setTier(next);
           toast(`Difficulty auto-tuned → ${next}`, { description: `Based on ${pct}% accuracy.` });
         }
       }
-
       finalizeReviewDeck(finalPicks);
       setStage("results");
       return;
@@ -324,19 +333,11 @@ function LearnQuest() {
 
   function reset() {
     setStage("setup"); setQuestions([]); setCurrent(0); setPicks([]);
-    setLocked(null); setScore(0); setStreak(0);
-    setIsReview(false);
+    setLocked(null); setScore(0); setStreak(0); setIsReview(false);
     setResumeAvailable(false);
   }
 
-  function clearHistory() {
-    setHistory([]);
-    try { localStorage.removeItem(HISTORY_KEY); } catch { /* noop */ }
-  }
-  function clearReview() {
-    setReviewDeck([]);
-    try { localStorage.removeItem(REVIEW_KEY); } catch { /* noop */ }
-  }
+  const char = CHARACTERS.find(c => c.id === character) ?? CHARACTERS[0];
 
   return (
     <div className="relative min-h-screen w-full overflow-hidden">
@@ -344,13 +345,19 @@ function LearnQuest() {
       <BackgroundBlobs />
 
       <main className="relative z-10 mx-auto flex min-h-screen max-w-6xl flex-col gap-8 px-5 py-8 sm:px-8">
-        <Header />
+        <Header char={char} />
 
-        {stage === "setup" && (
+        {teacherView && stage === "setup" && (
+          <TeacherDashboard
+            classCode={classCode}
+            history={history}
+            onExit={() => { setTeacherView(false); if (typeof window !== "undefined") window.location.hash = ""; }}
+          />
+        )}
+
+        {stage === "setup" && !teacherView && (
           <>
-            {resumeAvailable && (
-              <ResumeBanner onResume={resume} onDismiss={() => setResumeAvailable(false)} />
-            )}
+            {resumeAvailable && <ResumeBanner onResume={resume} onDismiss={() => setResumeAvailable(false)} />}
             <SetupScreen
               name={name} setName={setName}
               grade={grade} setGrade={setGrade}
@@ -360,12 +367,26 @@ function LearnQuest() {
               count={count} setCount={setCount}
               tier={tier} setTier={setTier}
               language={language} setLanguage={setLanguage}
+              syllabus={syllabus} setSyllabus={setSyllabus}
+              character={character} setCharacter={setCharacter}
+              char={char}
               loading={loading}
               onStart={() => startGame({ random: false })}
               onRandom={() => setWheelOpen(true)}
             />
-            <ReviewPanel deck={reviewDeck} onStart={startReview} onClear={clearReview} />
-            {history.length > 0 && <HistoryPanel history={history} onClear={clearHistory} />}
+            <ReviewPanel deck={reviewDeck} onStart={startReview} onClear={() => { setReviewDeck([]); safeSave(REVIEW_KEY, []); }} />
+            <MasteryHeatmap deck={reviewDeck} />
+            {history.length > 0 && (
+              <>
+                <Dashboard history={history} />
+                <HistoryPanel history={history} onClear={() => { setHistory([]); safeSave(HISTORY_KEY, []); }} />
+              </>
+            )}
+            <TeacherModePanel
+              classCode={classCode}
+              onSet={(c) => { setClassCode(c); safeSave(CLASS_KEY, c); }}
+              onEnterView={() => setTeacherView(true)}
+            />
           </>
         )}
 
@@ -374,40 +395,26 @@ function LearnQuest() {
             onClose={() => setWheelOpen(false)}
             onPicked={(slice) => {
               setWheelOpen(false);
-              void startGame({
-                random: true,
-                subjectOverride: slice.subject,
-                topicOverride: slice.topicHint,
-                mode: slice.mode,
-              });
+              void startGame({ random: true, subjectOverride: slice.subject, topicOverride: slice.topicHint, mode: slice.mode });
             }}
           />
         )}
 
         {stage === "playing" && questions.length > 0 && (
           <PlayScreen
-            name={name}
-            questions={questions}
-            current={current}
-            locked={locked}
-            score={score}
-            streak={streak}
-            picks={picks}
-            onPick={pick}
-            onNext={nextLevel}
-            onQuit={reset}
+            name={name} char={char}
+            questions={questions} current={current} locked={locked}
+            score={score} streak={streak} picks={picks}
+            onPick={pick} onNext={nextLevel} onQuit={reset}
           />
         )}
 
         {stage === "results" && (
           <ResultsScreen
-            name={name}
-            subject={subject}
-            topic={topic}
-            tier={tier}
-            questions={questions}
-            picks={picks}
-            score={score}
+            name={name} char={char}
+            subject={subject} topic={topic} tier={tier}
+            questions={questions} picks={picks} score={score}
+            reviewDeck={reviewDeck}
             onRestart={reset}
           />
         )}
@@ -431,11 +438,11 @@ function BackgroundBlobs() {
   );
 }
 
-function Header() {
+function Header({ char }: { char: typeof CHARACTERS[number] }) {
   return (
     <header className="flex items-center justify-between">
       <div className="flex items-center gap-3">
-        <div className="glass-strong flex h-12 w-12 items-center justify-center rounded-2xl text-2xl">🦊</div>
+        <div className="glass-strong flex h-12 w-12 items-center justify-center rounded-2xl text-2xl">{char.emoji}</div>
         <div>
           <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">
             <span className="text-gradient">LearnQuest</span>
@@ -477,9 +484,13 @@ function SetupScreen(props: {
   count: number; setCount: (v: number) => void;
   tier: DifficultyTier; setTier: (v: DifficultyTier) => void;
   language: string; setLanguage: (v: string) => void;
+  syllabus: Syllabus; setSyllabus: (v: Syllabus) => void;
+  character: string; setCharacter: (v: string) => void;
+  char: typeof CHARACTERS[number];
   loading: boolean;
   onStart: () => void; onRandom: () => void;
 }) {
+  const examSelected = props.exam !== "None";
   return (
     <section className="grid gap-6 lg:grid-cols-[1.1fr_1fr]">
       <div className="glass-strong animate-pop relative overflow-hidden rounded-3xl p-6 sm:p-8">
@@ -514,9 +525,29 @@ function SetupScreen(props: {
             <input
               value={props.topic}
               onChange={e => props.setTopic(e.target.value)}
-              placeholder="e.g. Photosynthesis, Fractions, French Revolution…"
-              className="glass w-full rounded-xl bg-transparent px-4 py-3 text-white placeholder-white/40 outline-none ring-primary/40 focus:ring-2"
+              disabled={props.syllabus === "full"}
+              placeholder={props.syllabus === "full" ? "Full syllabus mode — topic auto-picked" : "e.g. Photosynthesis, Fractions, French Revolution…"}
+              className="glass w-full rounded-xl bg-transparent px-4 py-3 text-white placeholder-white/40 outline-none ring-primary/40 focus:ring-2 disabled:opacity-50"
             />
+          </Field>
+
+          <Field label="Coverage">
+            <div className="glass grid grid-cols-2 gap-1 rounded-xl p-1">
+              {([
+                { id: "topic", label: "Topic focus" },
+                { id: "full",  label: "Full syllabus" },
+              ] as { id: Syllabus; label: string }[]).map(o => (
+                <button
+                  key={o.id}
+                  type="button"
+                  onClick={() => props.setSyllabus(o.id)}
+                  className={cn(
+                    "rounded-lg px-3 py-2 text-sm font-medium transition",
+                    props.syllabus === o.id ? "bg-white/90 text-neutral-900" : "text-white/80 hover:bg-white/10",
+                  )}
+                >{o.label}</button>
+              ))}
+            </div>
           </Field>
 
           <div className="grid gap-4 sm:grid-cols-2">
@@ -528,11 +559,17 @@ function SetupScreen(props: {
             </Field>
           </div>
 
+          {examSelected && (
+            <div className="glass rounded-xl px-4 py-3 text-sm text-white/80">
+              ⚡ <span className="font-semibold">Exam mode on.</span> Difficulty is auto-boosted to exam-tier and every question stays within the <span className="font-semibold">{props.exam}</span> syllabus.
+            </div>
+          )}
+
           <div className="grid gap-4 sm:grid-cols-2">
             <Field label={`Questions per quest: ${props.count}`}>
               <div className="glass flex items-center gap-3 rounded-xl px-4 py-3">
                 <input
-                  type="range" min={3} max={10} step={1}
+                  type="range" min={3} max={50} step={1}
                   value={props.count}
                   onChange={e => props.setCount(Number(e.target.value))}
                   className="w-full accent-white"
@@ -543,21 +580,37 @@ function SetupScreen(props: {
               <div className="glass grid grid-cols-2 gap-1 rounded-xl p-1">
                 {TIERS.map(t => (
                   <button
-                    key={t.id}
-                    type="button"
+                    key={t.id} type="button"
                     onClick={() => props.setTier(t.id)}
                     className={cn(
                       "rounded-lg px-2 py-2 text-sm font-medium transition",
                       props.tier === t.id ? "bg-white/90 text-neutral-900" : "text-white/80 hover:bg-white/10",
                     )}
                     title={t.hint}
-                  >
-                    {t.label}
-                  </button>
+                  >{t.label}</button>
                 ))}
               </div>
             </Field>
           </div>
+
+          <Field label="Pick your buddy">
+            <div className="glass flex flex-wrap gap-2 rounded-xl p-2">
+              {CHARACTERS.map(c => (
+                <button
+                  key={c.id} type="button"
+                  onClick={() => props.setCharacter(c.id)}
+                  className={cn(
+                    "flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-medium transition",
+                    props.character === c.id ? "bg-white/90 text-neutral-900" : "text-white/80 hover:bg-white/10",
+                  )}
+                  title={c.name}
+                >
+                  <span className="text-lg">{c.emoji}</span>
+                  <span>{c.name}</span>
+                </button>
+              ))}
+            </div>
+          </Field>
 
           <div className="mt-2 flex flex-wrap gap-3">
             <button
@@ -572,15 +625,13 @@ function SetupScreen(props: {
               disabled={props.loading}
               onClick={props.onRandom}
               className="glass rounded-2xl px-6 py-3.5 font-semibold text-white transition hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
-            >
-              🎲 Random Play
-            </button>
+            >🎲 Random Play</button>
           </div>
         </div>
       </div>
 
       <div className="flex flex-col gap-6">
-        <MascotCard name={props.name} />
+        <MascotCard name={props.name} char={props.char} />
         <QuickTips />
       </div>
     </section>
@@ -610,18 +661,17 @@ function Select({ value, onChange, options }: { value: string; onChange: (v: str
   );
 }
 
-function MascotCard({ name }: { name: string }) {
+function MascotCard({ name, char }: { name: string; char: typeof CHARACTERS[number] }) {
   return (
     <div className="glass-strong animate-pop relative overflow-hidden rounded-3xl p-6 text-center">
       <div className="animate-floaty mx-auto flex h-32 w-32 items-center justify-center rounded-full bg-white/10 text-6xl backdrop-blur-md ring-1 ring-white/20">
-        <span className="drop-shadow-lg">🦊</span>
+        <span className="drop-shadow-lg">{char.emoji}</span>
       </div>
       <div className="pointer-events-none absolute left-6 top-6 text-2xl animate-sparkle">✦</div>
       <div className="pointer-events-none absolute right-8 top-10 text-xl animate-sparkle" style={{ animationDelay: "0.6s" }}>✧</div>
-      <div className="pointer-events-none absolute bottom-10 left-10 text-xl animate-sparkle" style={{ animationDelay: "1s" }}>·</div>
-      <h3 className="mt-4 text-xl font-bold">Meet Foxy, your buddy</h3>
+      <h3 className="mt-4 text-xl font-bold">Meet {char.name}, your buddy</h3>
       <p className="mt-1 text-sm text-white/70">
-        {name ? `Great to meet you, ${name}. ` : ""}Foxy will cheer you on through every level.
+        {name ? `Great to meet you, ${name}. ` : ""}{char.name} will cheer you on through every level.
       </p>
     </div>
   );
@@ -659,14 +709,14 @@ function HistoryPanel({ history, onClear }: { history: HistoryEntry[]; onClear: 
         <button onClick={onClear} className="text-xs text-white/60 hover:text-white/90">Clear history</button>
       </div>
       <ul className="grid gap-2 sm:grid-cols-2">
-        {history.map((h, i) => {
+        {history.slice(0, 12).map((h, i) => {
           const pct = Math.round((h.correct / h.total) * 100);
           return (
             <li key={i} className="glass flex items-center justify-between rounded-2xl px-4 py-3">
               <div className="min-w-0">
                 <div className="truncate font-semibold">{h.subject} · {h.topic}</div>
                 <div className="text-xs text-white/60">
-                  {new Date(h.at).toLocaleDateString()} · {h.tier} · {h.correct}/{h.total} right
+                  {new Date(h.at).toLocaleDateString()} · {h.tier} · {h.correct}/{h.total} · {h.language}
                 </div>
               </div>
               <div className="text-right">
@@ -681,10 +731,255 @@ function HistoryPanel({ history, onClear }: { history: HistoryEntry[]; onClear: 
   );
 }
 
+/* ─────────────────────────  DASHBOARD  ───────────────────────── */
+
+function Dashboard({ history }: { history: HistoryEntry[] }) {
+  const chronological = [...history].reverse(); // oldest → newest
+  const points = chronological.map(h => Math.round((h.correct / h.total) * 100));
+  const scores = chronological.map(h => h.score);
+  const maxScore = Math.max(1, ...scores);
+
+  // streaks over history (chronological): consecutive quests with pct >= 60
+  let bestStreak = 0, curStreak = 0;
+  chronological.forEach((h) => {
+    const p = h.correct / h.total;
+    if (p >= 0.6) { curStreak++; bestStreak = Math.max(bestStreak, curStreak); } else curStreak = 0;
+  });
+
+  // per-language accuracy
+  const byLang = new Map<string, { c: number; t: number }>();
+  for (const h of history) {
+    const cur = byLang.get(h.language) ?? { c: 0, t: 0 };
+    cur.c += h.correct; cur.t += h.total;
+    byLang.set(h.language, cur);
+  }
+  const langRows = [...byLang.entries()].map(([lang, v]) => ({ lang, pct: Math.round((v.c / v.t) * 100), total: v.t }))
+    .sort((a, b) => b.total - a.total);
+
+  const totalQuestions = history.reduce((s, h) => s + h.total, 0);
+  const totalCorrect = history.reduce((s, h) => s + h.correct, 0);
+  const overall = totalQuestions > 0 ? Math.round((totalCorrect / totalQuestions) * 100) : 0;
+
+  return (
+    <section className="glass-strong rounded-3xl p-6 sm:p-8">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 className="text-lg font-bold">Your dashboard</h3>
+          <p className="text-sm text-white/65">{history.length} quests · {totalQuestions} questions · {overall}% overall accuracy</p>
+        </div>
+      </div>
+
+      <div className="grid gap-4 md:grid-cols-3">
+        <div className="glass rounded-2xl p-4">
+          <div className="mb-2 text-xs uppercase tracking-wider text-white/60">Score trend</div>
+          <Sparkline values={scores} max={maxScore} />
+          <div className="mt-2 text-xs text-white/60">Latest: <span className="font-semibold text-white/90">{scores[scores.length - 1] ?? 0} pts</span></div>
+        </div>
+        <div className="glass rounded-2xl p-4">
+          <div className="mb-2 text-xs uppercase tracking-wider text-white/60">Accuracy trend</div>
+          <Sparkline values={points} max={100} />
+          <div className="mt-2 flex justify-between text-xs text-white/60">
+            <span>Best streak: <span className="font-semibold text-white/90">{bestStreak}</span></span>
+            <span>Levels: <span className="font-semibold text-white/90">{totalQuestions}</span></span>
+          </div>
+        </div>
+        <div className="glass rounded-2xl p-4">
+          <div className="mb-2 text-xs uppercase tracking-wider text-white/60">Accuracy by language</div>
+          <ul className="space-y-2">
+            {langRows.slice(0, 6).map(row => (
+              <li key={row.lang} className="text-sm">
+                <div className="flex justify-between">
+                  <span>{row.lang}</span>
+                  <span className="text-white/70">{row.pct}%</span>
+                </div>
+                <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
+                  <div className="h-full rounded-full bg-white/70" style={{ width: `${row.pct}%` }} />
+                </div>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function Sparkline({ values, max }: { values: number[]; max: number }) {
+  const w = 260, h = 60, pad = 4;
+  if (values.length === 0) return <div className="text-xs text-white/50">No data yet.</div>;
+  const step = values.length === 1 ? 0 : (w - pad * 2) / (values.length - 1);
+  const points = values.map((v, i) => {
+    const x = pad + i * step;
+    const y = h - pad - (v / max) * (h - pad * 2);
+    return `${x},${y}`;
+  }).join(" ");
+  return (
+    <svg viewBox={`0 0 ${w} ${h}`} className="h-14 w-full">
+      <polyline fill="none" stroke="oklch(0.92 0.05 200)" strokeWidth="2" points={points} />
+      {values.map((v, i) => {
+        const x = pad + i * step;
+        const y = h - pad - (v / max) * (h - pad * 2);
+        return <circle key={i} cx={x} cy={y} r="2" fill="white" opacity="0.85" />;
+      })}
+    </svg>
+  );
+}
+
+/* ─────────────────────────  MASTERY HEATMAP  ───────────────────────── */
+
+function MasteryHeatmap({ deck }: { deck: ReviewItem[] }) {
+  // Group by subject → topic, aggregate attempts/hits and interval maturity.
+  const groups = new Map<string, Map<string, { attempts: number; hits: number; interval: number; n: number }>>();
+  for (const r of deck) {
+    if (!groups.has(r.subject)) groups.set(r.subject, new Map());
+    const inner = groups.get(r.subject)!;
+    const prev = inner.get(r.topic) ?? { attempts: 0, hits: 0, interval: 0, n: 0 };
+    prev.attempts += r.attempts;
+    prev.hits += r.hits;
+    prev.interval += r.interval;
+    prev.n += 1;
+    inner.set(r.topic, prev);
+  }
+  if (groups.size === 0) return null;
+
+  function bucket(v: { attempts: number; hits: number; interval: number; n: number }) {
+    // mastered if attempts>=2 and hit-rate>=0.7, OR interval avg >= 14
+    const rate = v.attempts > 0 ? v.hits / v.attempts : 0;
+    const avgInt = v.interval / Math.max(1, v.n);
+    if (avgInt >= 14 || (v.attempts >= 2 && rate >= 0.7)) return { label: "Mastered", cls: "bg-emerald-300/25 ring-emerald-200/50 text-emerald-100" };
+    if (rate >= 0.4 || avgInt >= 4) return { label: "Progressing", cls: "bg-amber-300/20 ring-amber-200/40 text-amber-100" };
+    return { label: "Needs practice", cls: "bg-rose-300/20 ring-rose-200/40 text-rose-100" };
+  }
+
+  return (
+    <section className="glass rounded-3xl p-6">
+      <h3 className="mb-1 text-lg font-bold">Topic mastery</h3>
+      <p className="mb-4 text-sm text-white/65">Powered by your spaced-repetition history. Green = mastered · Amber = progressing · Rose = needs practice.</p>
+      <div className="grid gap-4 sm:grid-cols-2">
+        {[...groups.entries()].map(([subj, topics]) => (
+          <div key={subj} className="glass rounded-2xl p-4">
+            <div className="mb-2 text-sm font-semibold">{subj}</div>
+            <div className="flex flex-wrap gap-2">
+              {[...topics.entries()].map(([t, v]) => {
+                const b = bucket(v);
+                return (
+                  <span key={t} className={cn("rounded-xl px-3 py-1.5 text-xs font-medium ring-1", b.cls)} title={`${b.label} · ${v.hits}/${v.attempts} correct`}>
+                    {t} <span className="ml-1 opacity-70">·{v.n}</span>
+                  </span>
+                );
+              })}
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/* ─────────────────────────  TEACHER MODE  ───────────────────────── */
+
+function TeacherModePanel({ classCode, onSet, onEnterView }: { classCode: string; onSet: (c: string) => void; onEnterView: () => void }) {
+  const [draft, setDraft] = useState(classCode);
+  useEffect(() => setDraft(classCode), [classCode]);
+  const shareUrl = typeof window !== "undefined" && classCode
+    ? `${window.location.origin}${window.location.pathname}#class=${classCode}`
+    : "";
+
+  return (
+    <section className="glass rounded-3xl p-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h3 className="text-lg font-bold">👩‍🏫 Teacher mode</h3>
+          <p className="mt-1 text-sm text-white/65 max-w-xl">
+            Set a class code and share the link. Students who play on this device with the same code tag their attempts so you can review the class dashboard.
+            <span className="mt-1 block text-xs text-white/45">Note: results sync per device. Enable Lovable Cloud later for cross-device class syncing.</span>
+          </p>
+        </div>
+      </div>
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <input
+          value={draft}
+          onChange={e => setDraft(e.target.value.replace(/[^A-Za-z0-9-]/g, "").slice(0, 12))}
+          placeholder="e.g. MATH-7B"
+          className="glass w-44 rounded-xl bg-transparent px-4 py-2.5 text-white placeholder-white/40 outline-none"
+        />
+        <button onClick={() => onSet(draft)} className="rounded-xl bg-white/90 px-4 py-2.5 text-sm font-semibold text-neutral-900 hover:bg-white">Save code</button>
+        {classCode && (
+          <>
+            <button onClick={onEnterView} className="glass rounded-xl px-4 py-2.5 text-sm font-semibold">Open class dashboard</button>
+            <button
+              onClick={() => { if (shareUrl) { void navigator.clipboard.writeText(shareUrl); toast.success("Class link copied."); } }}
+              className="glass rounded-xl px-4 py-2.5 text-sm font-semibold"
+            >📋 Copy share link</button>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function TeacherDashboard({ classCode, history, onExit }: { classCode: string; history: HistoryEntry[]; onExit: () => void }) {
+  const entries = history.filter(h => h.classCode === classCode);
+  const byStudent = new Map<string, HistoryEntry[]>();
+  for (const e of entries) {
+    const key = e.name || "Anonymous";
+    const arr = byStudent.get(key) ?? [];
+    arr.push(e);
+    byStudent.set(key, arr);
+  }
+  const rows = [...byStudent.entries()].map(([student, list]) => {
+    const total = list.reduce((s, h) => s + h.total, 0);
+    const correct = list.reduce((s, h) => s + h.correct, 0);
+    const score = list.reduce((s, h) => s + h.score, 0);
+    return { student, quests: list.length, total, correct, pct: total ? Math.round((correct / total) * 100) : 0, score, last: list[0]?.at ?? 0 };
+  }).sort((a, b) => b.score - a.score);
+
+  return (
+    <section className="glass-strong animate-pop rounded-3xl p-6 sm:p-8">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <div className="text-xs uppercase tracking-wider text-white/60">Teacher · Class</div>
+          <h2 className="text-2xl font-bold sm:text-3xl">{classCode || "—"}</h2>
+          <p className="mt-1 text-sm text-white/65">{rows.length} student{rows.length === 1 ? "" : "s"} · {entries.length} completed quests</p>
+        </div>
+        <button onClick={onExit} className="glass rounded-xl px-4 py-2 text-sm">Exit teacher view</button>
+      </div>
+      {rows.length === 0 ? (
+        <p className="text-sm text-white/70">No completed quests for this class yet on this device.</p>
+      ) : (
+        <div className="overflow-hidden rounded-2xl border border-white/10">
+          <table className="w-full text-sm">
+            <thead className="bg-white/5 text-left text-xs uppercase tracking-wider text-white/60">
+              <tr>
+                <th className="px-4 py-2">Student</th>
+                <th className="px-4 py-2">Quests</th>
+                <th className="px-4 py-2">Accuracy</th>
+                <th className="px-4 py-2">Score</th>
+                <th className="px-4 py-2">Last activity</th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map(r => (
+                <tr key={r.student} className="border-t border-white/10">
+                  <td className="px-4 py-2 font-semibold">{r.student}</td>
+                  <td className="px-4 py-2">{r.quests}</td>
+                  <td className="px-4 py-2">{r.correct}/{r.total} · {r.pct}%</td>
+                  <td className="px-4 py-2">{r.score}</td>
+                  <td className="px-4 py-2 text-white/70">{r.last ? new Date(r.last).toLocaleString() : "—"}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </section>
+  );
+}
+
 /* ─────────────────────────  PLAY  ───────────────────────── */
 
 function PlayScreen(props: {
-  name: string;
+  name: string; char: typeof CHARACTERS[number];
   questions: Question[]; current: number; locked: number | null;
   score: number; streak: number;
   picks: (number | null)[];
@@ -755,7 +1050,6 @@ function PlayScreen(props: {
                 +{right ? (props.current + 1) * 10 : 0} pts
               </span>
             </div>
-
             <div className="grid gap-2 text-sm">
               <div className="flex gap-2">
                 <span className="w-20 shrink-0 text-white/55">Your pick</span>
@@ -772,7 +1066,6 @@ function PlayScreen(props: {
                 </div>
               )}
             </div>
-
             <p className="mt-4 text-white/85"><span className="font-semibold text-white">Why · </span>{q.explanation}</p>
             {q.funFact && (
               <p className="mt-3 rounded-xl bg-white/8 p-3 text-sm text-white/80">
@@ -794,7 +1087,7 @@ function PlayScreen(props: {
       <aside className="flex flex-col gap-4">
         <div className="glass rounded-3xl p-5 text-center">
           <div className="animate-floaty mx-auto flex h-24 w-24 items-center justify-center rounded-full bg-white/10 text-5xl ring-1 ring-white/20">
-            <span className={cn(right && "animate-wiggle")}>🦊</span>
+            <span className={cn(right && "animate-wiggle")}>{props.char.emoji}</span>
           </div>
           <p className="mt-3 text-sm text-white/80">
             {props.locked === null
@@ -825,8 +1118,11 @@ function StatCard({ label, value, icon }: { label: string; value: number | strin
 /* ─────────────────────────  RESULTS  ───────────────────────── */
 
 function ResultsScreen(props: {
-  name: string; subject: string; topic: string; tier: DifficultyTier;
-  questions: Question[]; picks: (number | null)[]; score: number; onRestart: () => void;
+  name: string; char: typeof CHARACTERS[number];
+  subject: string; topic: string; tier: DifficultyTier;
+  questions: Question[]; picks: (number | null)[]; score: number;
+  reviewDeck: ReviewItem[];
+  onRestart: () => void;
 }) {
   const correct = props.questions.filter((q, i) => props.picks[i] === q.answerIndex).length;
   const total = props.questions.length;
@@ -840,7 +1136,7 @@ function ResultsScreen(props: {
 
   const missed = props.questions.filter((q, i) => props.picks[i] !== q.answerIndex);
 
-  function downloadReport() {
+  function buildLines() {
     const lines: string[] = [];
     lines.push(`LearnQuest — Review Report`);
     lines.push(`Player: ${props.name || "Anonymous"}`);
@@ -853,23 +1149,22 @@ function ResultsScreen(props: {
       const right = p === q.answerIndex;
       lines.push(`Q${i + 1}. [${q.difficulty}] ${q.question}`);
       q.options.forEach((o, oi) => {
-        const mark = oi === q.answerIndex ? "✓" : oi === p ? "✗" : " ";
+        const mark = oi === q.answerIndex ? "[correct]" : oi === p ? "[your pick]" : "         ";
         lines.push(`  ${mark} ${String.fromCharCode(65 + oi)}. ${o}`);
       });
-      lines.push(`  Your answer: ${p == null ? "—" : String.fromCharCode(65 + p) + ". " + q.options[p]}`);
-      lines.push(`  Correct answer: ${String.fromCharCode(65 + q.answerIndex)}. ${q.options[q.answerIndex]}`);
       lines.push(`  Result: ${right ? "Correct" : "Missed"}`);
       lines.push(`  Explanation: ${q.explanation}`);
       if (q.funFact) lines.push(`  Memory tip: ${q.funFact}`);
       lines.push("");
     });
     lines.push(`Key takeaways for study:`);
-    if (missed.length === 0) {
-      lines.push(`  • Full sweep — try the next difficulty tier to keep growing.`);
-    } else {
-      missed.slice(0, 5).forEach(q => lines.push(`  • ${q.explanation}`));
-    }
-    const blob = new Blob([lines.join("\n")], { type: "text/plain;charset=utf-8" });
+    if (missed.length === 0) lines.push(`  • Full sweep — try the next difficulty tier to keep growing.`);
+    else missed.slice(0, 5).forEach(q => lines.push(`  • ${q.explanation}`));
+    return lines;
+  }
+
+  function downloadTxt() {
+    const blob = new Blob([buildLines().join("\n")], { type: "text/plain;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
@@ -879,11 +1174,62 @@ function ResultsScreen(props: {
     toast.success("Report downloaded.");
   }
 
+  function renderPdf(title: string, lines: string[]) {
+    const doc = new jsPDF({ unit: "pt", format: "a4" });
+    const pageW = doc.internal.pageSize.getWidth();
+    const pageH = doc.internal.pageSize.getHeight();
+    const margin = 40;
+    let y = margin;
+    doc.setFont("helvetica", "bold"); doc.setFontSize(18);
+    doc.text(title, margin, y); y += 24;
+    doc.setFont("helvetica", "normal"); doc.setFontSize(11);
+    const maxW = pageW - margin * 2;
+    for (const raw of lines) {
+      const wrapped = doc.splitTextToSize(raw || " ", maxW);
+      for (const line of wrapped) {
+        if (y > pageH - margin) { doc.addPage(); y = margin; }
+        doc.text(line, margin, y);
+        y += 15;
+      }
+    }
+    return doc;
+  }
+
+  function downloadPdf() {
+    const doc = renderPdf("LearnQuest — Review Report", buildLines());
+    doc.save(`learnquest-${(props.topic || props.subject).replace(/\s+/g, "-").toLowerCase()}-report.pdf`);
+    toast.success("PDF downloaded.");
+  }
+
+  function downloadReviewPdf() {
+    const lines: string[] = [];
+    lines.push(`Spaced Repetition Review Deck`);
+    lines.push(`Player: ${props.name || "Anonymous"}`);
+    lines.push(`Cards: ${props.reviewDeck.length}`);
+    lines.push(`Date: ${new Date().toLocaleString()}`);
+    lines.push("");
+    props.reviewDeck.forEach((r, i) => {
+      lines.push(`${i + 1}. [${r.subject} · ${r.topic}]  ${r.q.question}`);
+      r.q.options.forEach((o, oi) => {
+        const mark = oi === r.q.answerIndex ? "[correct]" : "         ";
+        lines.push(`   ${mark} ${String.fromCharCode(65 + oi)}. ${o}`);
+      });
+      lines.push(`   Why: ${r.q.explanation}`);
+      const rate = r.attempts ? Math.round((r.hits / r.attempts) * 100) : 0;
+      lines.push(`   Attempts: ${r.attempts} · Hit rate: ${rate}% · Next due: ${new Date(r.dueAt).toLocaleDateString()}`);
+      lines.push("");
+    });
+    if (props.reviewDeck.length === 0) lines.push("Your review deck is empty — nice work.");
+    const doc = renderPdf("LearnQuest — Spaced Repetition Deck", lines);
+    doc.save(`learnquest-review-deck.pdf`);
+    toast.success("Review deck PDF downloaded.");
+  }
+
   return (
     <section className="animate-pop grid gap-6">
       <div className="glass-strong overflow-hidden rounded-3xl p-6 sm:p-8">
         <div className="grid gap-6 sm:grid-cols-[auto_1fr_auto] sm:items-center">
-          <div className="animate-floaty mx-auto flex h-28 w-28 items-center justify-center rounded-full bg-white/10 text-6xl ring-1 ring-white/20">🦊</div>
+          <div className="animate-floaty mx-auto flex h-28 w-28 items-center justify-center rounded-full bg-white/10 text-6xl ring-1 ring-white/20">{props.char.emoji}</div>
           <div>
             <div className="text-sm uppercase tracking-wider text-white/60">Quest complete</div>
             <h2 className="text-3xl font-bold sm:text-4xl">
@@ -897,22 +1243,13 @@ function ResultsScreen(props: {
           </div>
         </div>
         <div className="mt-6 flex flex-wrap gap-3">
-          <button onClick={props.onRestart} className="rounded-2xl bg-white/95 px-6 py-3 font-bold text-neutral-900 transition hover:scale-[1.02] hover:bg-white">
-            ↻ Play Again
-          </button>
-          <button onClick={downloadReport} className="glass rounded-2xl px-6 py-3 font-semibold">
-            ⤓ Download Report
-          </button>
-          <button
-            onClick={() => window.scrollTo({ top: document.body.scrollHeight, behavior: "smooth" })}
-            className="glass rounded-2xl px-6 py-3 font-semibold"
-          >
-            Read All Solutions
-          </button>
+          <button onClick={props.onRestart} className="rounded-2xl bg-white/95 px-6 py-3 font-bold text-neutral-900 transition hover:scale-[1.02] hover:bg-white">↻ Play Again</button>
+          <button onClick={downloadPdf} className="glass rounded-2xl px-6 py-3 font-semibold">⬇ Download PDF</button>
+          <button onClick={downloadReviewPdf} className="glass rounded-2xl px-6 py-3 font-semibold">⬇ Review deck PDF</button>
+          <button onClick={downloadTxt} className="glass rounded-2xl px-6 py-3 font-semibold">⤓ Download .txt</button>
         </div>
       </div>
 
-      {/* Key takeaways */}
       <div className="glass rounded-3xl p-6 sm:p-8">
         <h3 className="mb-4 text-lg font-bold">Key takeaways for study</h3>
         {missed.length === 0 ? (
@@ -957,10 +1294,6 @@ function ResultsScreen(props: {
                     </div>
                   ))}
                 </div>
-                <div className="mt-3 grid gap-1 text-sm text-white/80">
-                  <div><span className="text-white/55">Your answer: </span>{p == null ? "—" : `${String.fromCharCode(65 + p)}. ${q.options[p]}`}</div>
-                  <div><span className="text-white/55">Correct answer: </span>{`${String.fromCharCode(65 + q.answerIndex)}. ${q.options[q.answerIndex]}`}</div>
-                </div>
                 <p className="mt-3 text-white/85"><span className="font-semibold text-white">Why · </span>{q.explanation}</p>
                 {q.funFact && <p className="mt-2 text-sm text-white/70">Memory tip · {q.funFact}</p>}
               </li>
@@ -1003,7 +1336,6 @@ function ReviewPanel({ deck, onStart, onClear }: { deck: ReviewItem[]; onStart: 
   const now = Date.now();
   const due = deck.filter(r => r.dueAt <= now);
   const upcoming = deck.length - due.length;
-  // Weakest topics = topics with most items in the deck.
   const byTopic = new Map<string, number>();
   for (const r of deck) {
     const key = `${r.subject} · ${r.topic}`;
@@ -1027,9 +1359,7 @@ function ReviewPanel({ deck, onStart, onClear }: { deck: ReviewItem[]; onStart: 
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h3 className="text-lg font-bold">Spaced repetition · Review Room</h3>
-          <p className="text-sm text-white/65">
-            {due.length} due now · {upcoming} scheduled for later
-          </p>
+          <p className="text-sm text-white/65">{due.length} due now · {upcoming} scheduled for later</p>
         </div>
         <div className="flex gap-2">
           <button
@@ -1073,19 +1403,12 @@ function SpinWheelModal({ onClose, onPicked }: {
     setSpinning(true);
     setChosen(null);
     const pick = Math.floor(Math.random() * slices.length);
-    // Pointer at top (0deg). Slice center angles increase clockwise.
     const target = 360 * 6 + (360 - (pick * seg + seg / 2));
     setRotation(target);
-    setTimeout(() => {
-      setChosen(pick);
-      setSpinning(false);
-    }, 4200);
+    setTimeout(() => { setChosen(pick); setSpinning(false); }, 4200);
   }
 
-  // Build conic-gradient background.
-  const conic = slices
-    .map((s, i) => `${s.color} ${i * seg}deg ${(i + 1) * seg}deg`)
-    .join(", ");
+  const conic = slices.map((s, i) => `${s.color} ${i * seg}deg ${(i + 1) * seg}deg`).join(", ");
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-md animate-fade-up">
@@ -1095,7 +1418,6 @@ function SpinWheelModal({ onClose, onPicked }: {
         <p className="mt-1 text-center text-sm text-white/70">Let fate pick your subject.</p>
 
         <div className="relative mx-auto mt-6 h-72 w-72">
-          {/* Pointer */}
           <div className="absolute left-1/2 top-[-6px] z-10 -translate-x-1/2">
             <div className="h-0 w-0 border-x-[12px] border-t-[18px] border-x-transparent border-t-white drop-shadow-md" />
           </div>
@@ -1119,17 +1441,12 @@ function SpinWheelModal({ onClose, onPicked }: {
                   <div
                     className="mt-1 text-[11px] font-bold uppercase tracking-wider text-neutral-800"
                     style={{ transform: `rotate(${-angle}deg)` }}
-                  >
-                    {s.label}
-                  </div>
+                  >{s.label}</div>
                 </div>
               );
             })}
           </div>
-          {/* Hub */}
-          <div className="absolute left-1/2 top-1/2 z-10 h-14 w-14 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/95 shadow-lg ring-4 ring-white/40 flex items-center justify-center text-xl">
-            🦊
-          </div>
+          <div className="absolute left-1/2 top-1/2 z-10 h-14 w-14 -translate-x-1/2 -translate-y-1/2 rounded-full bg-white/95 shadow-lg ring-4 ring-white/40 flex items-center justify-center text-xl">🎲</div>
         </div>
 
         <div className="mt-6 flex flex-col items-center gap-3">
@@ -1141,19 +1458,14 @@ function SpinWheelModal({ onClose, onPicked }: {
           )}
           <div className="flex gap-3">
             <button
-              onClick={spin}
-              disabled={spinning}
+              onClick={spin} disabled={spinning}
               className="rounded-2xl bg-white/95 px-6 py-3 font-bold text-neutral-900 transition hover:scale-[1.02] hover:bg-white disabled:opacity-60"
-            >
-              {spinning ? "Spinning…" : chosen !== null ? "Spin again" : "Spin!"}
-            </button>
+            >{spinning ? "Spinning…" : chosen !== null ? "Spin again" : "Spin!"}</button>
             {chosen !== null && !spinning && (
               <button
                 onClick={() => onPicked(slices[chosen])}
                 className="glass rounded-2xl px-6 py-3 font-semibold"
-              >
-                Start quest →
-              </button>
+              >Start quest →</button>
             )}
           </div>
         </div>
