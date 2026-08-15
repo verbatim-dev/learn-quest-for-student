@@ -1175,6 +1175,7 @@ function PlayScreen(props: {
               )}
             </div>
             <p className="mt-4 text-white/85"><span className="font-semibold text-white">Why · </span>{q.explanation}</p>
+            <TeacherSolution q={q} defaultOpen={!right} />
             {q.funFact && (
               <p className="mt-3 rounded-xl bg-white/8 p-3 text-sm text-white/80">
                 <span className="font-semibold text-white">Memory tip · </span>{q.funFact}
