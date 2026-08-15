@@ -30,6 +30,12 @@ export type Question = {
   answerIndex: number;
   explanation: string;
   funFact?: string;
+  /** "Explain like a teacher" — ordered reasoning steps. */
+  steps?: string[];
+  /** Everyday analogies / related examples that reinforce the idea. */
+  examples?: string[];
+  /** The common misconception behind the tempting wrong answers. */
+  misconception?: string;
 };
 
 const BASE_LADDERS: Record<DifficultyTier, Question["difficulty"][]> = {
