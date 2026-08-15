@@ -82,6 +82,15 @@ export const generateQuestions = createServerFn({ method: "POST" })
       ? `\nFORBIDDEN — do NOT repeat, paraphrase, or reuse any of these previously-seen question stems (write completely fresh questions):\n${data.forbidQuestions.slice(-80).map((q, i) => `  ${i + 1}. ${q.slice(0, 160)}`).join("\n")}`
       : "";
 
+    const curiosityLine = data.curiosity
+      ? `\nCURIOSITY QUEST MODE (very important):
+    * Ask only surprising, everyday "why does that happen?" questions about things the student has actually noticed in real life.
+    * Style examples: "Why does a shirt look darker when it gets wet?", "Why does bending coloured plastic turn the bend white, but cutting it doesn't?", "Why does the moon follow you when you walk?", "Why does hot water sometimes freeze faster?"
+    * Each question must have a real scientific/logical answer that is genuinely counter-intuitive and fun to learn.
+    * Ignore textbook phrasing — no formula drills, no definitions. Curiosity first.
+    * You may roam across science, everyday physics, biology, materials, psychology and nature, staying understandable at grade "${data.grade}".`
+      : "";
+
     const prompt = `You are a patient, encouraging tutor building a ${data.count}-question learning game for a student named ${data.name}.
 
 Student context:
@@ -91,17 +100,20 @@ ${syllabusLine}
 - Topic seed: ${topic}
 ${examLine}
 - Overall difficulty tier: ${data.tier}${examSet ? " (auto-boosted for exam)" : ""}
-- Output language: ${data.language} (write EVERY question, option, explanation and fun fact in ${data.language})
-${modeLine}${forbidLine}
+- Output language: ${data.language} (write EVERY question, option, explanation, step, example and fun fact in ${data.language})
+${modeLine}${curiosityLine}${forbidLine}
 
 Generate EXACTLY ${data.count} multiple-choice questions that TEACH the concept progressively. Difficulty per question in order: ${ladder.join(", ")}. Each question must:
 - Have 4 options, exactly one correct
 - Be UNIQUE — no duplicates or near-duplicates within this set
-- Include a clear, friendly step-by-step explanation of WHY the correct answer is right and why tempting wrong ones are wrong
+- Include a clear, friendly explanation of WHY the correct answer is right and why tempting wrong ones are wrong
+- Include "steps": 3 to 5 short numbered-style reasoning steps, written the way a great teacher works through it on a board (each step one sentence, building on the previous)
+- Include "examples": 2 related everyday examples or analogies that make the idea stick
+- Include "misconception": one sentence naming the wrong idea that makes students pick a distractor, and correcting it
 - Include a short fun fact or memory tip
 
 Return ONLY valid JSON (no markdown fences):
-{"questions":[{"level":1,"difficulty":"easy","question":"...","options":["a","b","c","d"],"answerIndex":0,"explanation":"...","funFact":"..."}]}`;
+{"questions":[{"level":1,"difficulty":"easy","question":"...","options":["a","b","c","d"],"answerIndex":0,"explanation":"...","steps":["...","...","..."],"examples":["...","..."],"misconception":"...","funFact":"..."}]}`;
 
     const result = await callGateway({
       model: "google/gemini-3-flash-preview",
