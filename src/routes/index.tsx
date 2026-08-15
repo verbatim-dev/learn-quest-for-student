@@ -153,8 +153,23 @@ function LearnQuest() {
   const [wheelOpen, setWheelOpen] = useState(false);
   const [classCode, setClassCode] = useState<string>("");
   const [teacherView, setTeacherView] = useState(false);
+  const [online, setOnline] = useState(true);
+  const [packs, setPacks] = useState<OfflinePack[]>([]);
+  const [downloading, setDownloading] = useState(false);
 
   const gen = useServerFn(generateQuestions);
+
+  // Online/offline awareness
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    setOnline(navigator.onLine);
+    const up = () => setOnline(true);
+    const down = () => setOnline(false);
+    window.addEventListener("online", up);
+    window.addEventListener("offline", down);
+    return () => { window.removeEventListener("online", up); window.removeEventListener("offline", down); };
+  }, []);
+
 
   useEffect(() => {
     const saved = safeLoad<SavedState | null>(SAVE_KEY, null);
