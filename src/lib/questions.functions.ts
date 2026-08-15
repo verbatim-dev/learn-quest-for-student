@@ -145,7 +145,7 @@ Return ONLY valid JSON (no markdown fences):
     const qs = cleaned.map((q, i) => ({
       ...q,
       level: i + 1,
-      difficulty: data.curiosity ? (ladder[i] ?? "easy") : (ladder[i] ?? "easy"),
+      difficulty: ladder[i] ?? "easy",
       options: q.options?.slice(0, 4) ?? [],
       answerIndex: Math.max(0, Math.min(3, q.answerIndex ?? 0)),
       steps: Array.isArray(q.steps) ? q.steps.filter(Boolean).slice(0, 6) : undefined,
