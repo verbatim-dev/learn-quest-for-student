@@ -728,6 +728,12 @@ function SetupScreen(props: {
               onClick={props.onRandom}
               className="glass rounded-2xl px-6 py-3.5 font-semibold text-white transition hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
             >🎲 Random Play</button>
+            <button
+              disabled={props.loading}
+              onClick={props.onCuriosity}
+              className="glass rounded-2xl px-6 py-3.5 font-semibold text-white transition hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
+              title="Only surprising real-life 'why does that happen?' questions"
+            >💡 Curiosity Quest</button>
           </div>
         </div>
       </div>
