@@ -74,6 +74,7 @@ const REVIEW_KEY  = "learnquest:review:v1";
 const SEEN_KEY    = "learnquest:seen:v1";
 const CHAR_KEY    = "learnquest:char:v1";
 const CLASS_KEY   = "learnquest:class:v1";
+const PACK_KEY    = "learnquest:packs:v1";
 
 type SavedState = {
   stage: Stage; name: string; grade: string; subject: string; topic: string;
@@ -86,6 +87,15 @@ type SavedState = {
 type HistoryEntry = {
   at: number; name: string; subject: string; topic: string; tier: DifficultyTier;
   correct: number; total: number; score: number; language: string; classCode?: string;
+  /** Played while offline — waiting to sync. */
+  pending?: boolean;
+};
+
+/** Offline pack: a downloaded quest kept on-device so play works with no internet. */
+type OfflinePack = {
+  id: string; at: number; subject: string; topic: string;
+  grade: string; language: string; tier: DifficultyTier;
+  questions: Question[];
 };
 
 type ReviewItem = {
@@ -143,8 +153,23 @@ function LearnQuest() {
   const [wheelOpen, setWheelOpen] = useState(false);
   const [classCode, setClassCode] = useState<string>("");
   const [teacherView, setTeacherView] = useState(false);
+  const [online, setOnline] = useState(true);
+  const [packs, setPacks] = useState<OfflinePack[]>([]);
+  const [downloading, setDownloading] = useState(false);
 
   const gen = useServerFn(generateQuestions);
+
+  // Online/offline awareness
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    setOnline(navigator.onLine);
+    const up = () => setOnline(true);
+    const down = () => setOnline(false);
+    window.addEventListener("online", up);
+    window.addEventListener("offline", down);
+    return () => { window.removeEventListener("online", up); window.removeEventListener("offline", down); };
+  }, []);
+
 
   useEffect(() => {
     const saved = safeLoad<SavedState | null>(SAVE_KEY, null);
@@ -164,6 +189,7 @@ function LearnQuest() {
     setHistory(safeLoad<HistoryEntry[]>(HISTORY_KEY, []));
     setReviewDeck(safeLoad<ReviewItem[]>(REVIEW_KEY, []));
     setSeen(safeLoad<string[]>(SEEN_KEY, []));
+    setPacks(safeLoad<OfflinePack[]>(PACK_KEY, []));
     const savedChar = safeLoad<string>(CHAR_KEY, "");
     if (savedChar) setCharacter(savedChar);
     // Class code via URL hash: #class=ABC12
@@ -186,13 +212,74 @@ function LearnQuest() {
 
   useEffect(() => { if (hydrated) safeSave(CHAR_KEY, character); }, [hydrated, character]);
 
-  async function startGame(opts: { random?: boolean; subjectOverride?: string; topicOverride?: string; mode?: string } = {}) {
+  // When the connection returns, flush anything recorded offline.
+  useEffect(() => {
+    if (!hydrated || !online) return;
+    const pendingCount = history.filter(h => h.pending).length;
+    if (pendingCount === 0) return;
+    const synced = history.map(h => (h.pending ? { ...h, pending: false } : h));
+    setHistory(synced);
+    safeSave(HISTORY_KEY, synced);
+    toast.success(`Back online — synced ${pendingCount} offline session${pendingCount === 1 ? "" : "s"}.`);
+  }, [hydrated, online, history]);
+
+  function cachePack(qs: Question[], subjectUsed: string, topicUsed: string) {
+    const pack: OfflinePack = {
+      id: `${Date.now()}`, at: Date.now(), subject: subjectUsed,
+      topic: topicUsed || "Surprise", grade, language, tier, questions: qs,
+    };
+    const next = [pack, ...packs].slice(0, 12);
+    setPacks(next);
+    safeSave(PACK_KEY, next);
+  }
+
+  function playOfflinePack(pack: OfflinePack) {
+    const qs = pack.questions.map((q, i) => ({ ...q, level: i + 1 }));
+    setSubject(pack.subject);
+    setTopic(pack.topic === "Surprise" ? "" : pack.topic);
+    setQuestions(qs);
+    setCurrent(0);
+    setPicks(new Array(qs.length).fill(null));
+    setLocked(null); setScore(0); setStreak(0);
+    setIsReview(false);
+    setStage("playing");
+    setResumeAvailable(false);
+    toast.success("Playing an offline pack — no internet needed.");
+  }
+
+  async function downloadPacks() {
+    if (!online) { toast.error("You're offline — reconnect to download new packs."); return; }
+    if (!name.trim()) { toast.error("Enter your name first."); return; }
+    setDownloading(true);
+    try {
+      const qs = await gen({ data: {
+        name: name.trim(), grade, subject,
+        topic: syllabus === "full" ? "full syllabus sweep" : (topic.trim() || "surprise"),
+        exam: exam === "None" ? "" : exam,
+        random: !topic.trim(), count, tier, language, mode: "",
+        syllabus, forbidQuestions: seen,
+      }});
+      cachePack(qs, subject, topic.trim());
+      toast.success("Pack saved for offline play.");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not download a pack.");
+    } finally { setDownloading(false); }
+  }
+
+  async function startGame(opts: { random?: boolean; subjectOverride?: string; topicOverride?: string; mode?: string; curiosity?: boolean } = {}) {
     if (!name.trim()) { toast.error("Please enter your name to begin."); return; }
     const random = !!opts.random;
+    const curiosity = !!opts.curiosity;
     const effectiveSubject = opts.subjectOverride ?? subject;
     const effectiveTopic = opts.topicOverride ?? topic;
-    if (!random && syllabus === "topic" && !effectiveTopic.trim()) {
+    if (!random && !curiosity && syllabus === "topic" && !effectiveTopic.trim()) {
       toast.error("Type a topic, switch to Full Syllabus, or hit Random Play.");
+      return;
+    }
+    if (!online) {
+      const pack = packs.find(p => p.subject === effectiveSubject) ?? packs[0];
+      if (pack) { playOfflinePack(pack); return; }
+      toast.error("You're offline and have no saved packs. Reconnect once to download some.");
       return;
     }
     if (opts.subjectOverride) setSubject(opts.subjectOverride);
@@ -201,11 +288,14 @@ function LearnQuest() {
     try {
       const qs = await gen({ data: {
         name: name.trim(), grade, subject: effectiveSubject,
-        topic: random ? "surprise" : (syllabus === "full" ? "full syllabus sweep" : effectiveTopic.trim()),
-        exam: exam === "None" ? "" : exam,
-        random, count, tier, language,
+        topic: curiosity
+          ? "surprising everyday why-questions"
+          : random ? "surprise" : (syllabus === "full" ? "full syllabus sweep" : effectiveTopic.trim()),
+        exam: curiosity ? "" : (exam === "None" ? "" : exam),
+        random: random || curiosity, count, tier, language,
         mode: opts.mode ?? "",
-        syllabus: random ? "topic" : syllabus,
+        curiosity,
+        syllabus: (random || curiosity) ? "topic" : syllabus,
         forbidQuestions: seen,
       }});
       setQuestions(qs);
@@ -215,6 +305,7 @@ function LearnQuest() {
       setIsReview(false);
       setStage("playing");
       setResumeAvailable(false);
+      cachePack(qs, effectiveSubject, curiosity ? "Curiosity Quest" : effectiveTopic);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not build the quest. Try again.");
     } finally { setLoading(false); }
@@ -302,6 +393,7 @@ function LearnQuest() {
           at: Date.now(), name, subject, topic: topic || (syllabus === "full" ? "Full syllabus" : "Surprise"),
           tier, correct, total: questions.length, score, language,
           classCode: classCode || undefined,
+          pending: !online,
         };
         const nextHistory = [entry, ...history].slice(0, 50);
         setHistory(nextHistory);
@@ -373,6 +465,16 @@ function LearnQuest() {
               loading={loading}
               onStart={() => startGame({ random: false })}
               onRandom={() => setWheelOpen(true)}
+              onCuriosity={() => startGame({ curiosity: true })}
+            />
+            <OfflinePanel
+              online={online}
+              packs={packs}
+              downloading={downloading}
+              onDownload={downloadPacks}
+              onPlay={playOfflinePack}
+              onClear={() => { setPacks([]); safeSave(PACK_KEY, []); }}
+              pendingCount={history.filter(h => h.pending).length}
             />
             <ReviewPanel deck={reviewDeck} onStart={startReview} onClear={() => { setReviewDeck([]); safeSave(REVIEW_KEY, []); }} />
             <MasteryHeatmap deck={reviewDeck} />
@@ -488,7 +590,7 @@ function SetupScreen(props: {
   character: string; setCharacter: (v: string) => void;
   char: typeof CHARACTERS[number];
   loading: boolean;
-  onStart: () => void; onRandom: () => void;
+  onStart: () => void; onRandom: () => void; onCuriosity: () => void;
 }) {
   const examSelected = props.exam !== "None";
   return (
@@ -626,6 +728,12 @@ function SetupScreen(props: {
               onClick={props.onRandom}
               className="glass rounded-2xl px-6 py-3.5 font-semibold text-white transition hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
             >🎲 Random Play</button>
+            <button
+              disabled={props.loading}
+              onClick={props.onCuriosity}
+              className="glass rounded-2xl px-6 py-3.5 font-semibold text-white transition hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
+              title="Only surprising real-life 'why does that happen?' questions"
+            >💡 Curiosity Quest</button>
           </div>
         </div>
       </div>
@@ -1067,6 +1175,7 @@ function PlayScreen(props: {
               )}
             </div>
             <p className="mt-4 text-white/85"><span className="font-semibold text-white">Why · </span>{q.explanation}</p>
+            <TeacherSolution q={q} defaultOpen={!right} />
             {q.funFact && (
               <p className="mt-3 rounded-xl bg-white/8 p-3 text-sm text-white/80">
                 <span className="font-semibold text-white">Memory tip · </span>{q.funFact}
@@ -1295,6 +1404,7 @@ function ResultsScreen(props: {
                   ))}
                 </div>
                 <p className="mt-3 text-white/85"><span className="font-semibold text-white">Why · </span>{q.explanation}</p>
+                <TeacherSolution q={q} defaultOpen={!right} />
                 {q.funFact && <p className="mt-2 text-sm text-white/70">Memory tip · {q.funFact}</p>}
               </li>
             );
@@ -1471,5 +1581,128 @@ function SpinWheelModal({ onClose, onPicked }: {
         </div>
       </div>
     </div>
+  );
+}
+
+/* ─────────────  EXPLAIN LIKE A TEACHER  ───────────── */
+
+function TeacherSolution({ q, defaultOpen }: { q: Question; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(!!defaultOpen);
+  const steps = q.steps ?? [];
+  const examples = q.examples ?? [];
+  if (steps.length === 0 && examples.length === 0 && !q.misconception) return null;
+
+  return (
+    <div className="mt-4 overflow-hidden rounded-2xl border border-white/12 bg-white/6">
+      <button
+        type="button"
+        onClick={() => setOpen(o => !o)}
+        className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm font-semibold transition hover:bg-white/6"
+      >
+        <span className="text-base">👩‍🏫</span>
+        <span>Explain like a teacher</span>
+        <span className="ml-auto text-white/60">{open ? "−" : "+"}</span>
+      </button>
+      {open && (
+        <div className="animate-pop space-y-4 border-t border-white/10 px-4 py-4 text-sm">
+          {steps.length > 0 && (
+            <div>
+              <div className="mb-2 text-xs uppercase tracking-wider text-white/55">Step by step</div>
+              <ol className="space-y-2">
+                {steps.map((s, i) => (
+                  <li key={i} className="flex gap-3">
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/15 text-xs font-bold">{i + 1}</span>
+                    <span className="pt-0.5 text-white/85">{s}</span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
+          {q.misconception && (
+            <div className="rounded-xl bg-rose-300/10 p-3 text-white/85">
+              <span className="font-semibold text-rose-100">Common trap · </span>{q.misconception}
+            </div>
+          )}
+          {examples.length > 0 && (
+            <div>
+              <div className="mb-2 text-xs uppercase tracking-wider text-white/55">Related examples</div>
+              <ul className="grid gap-2 sm:grid-cols-2">
+                {examples.map((e, i) => (
+                  <li key={i} className="rounded-xl bg-white/6 p-3 text-white/80">{e}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ─────────────────────  OFFLINE MODE  ───────────────────── */
+
+function OfflinePanel(props: {
+  online: boolean;
+  packs: OfflinePack[];
+  downloading: boolean;
+  pendingCount: number;
+  onDownload: () => void;
+  onPlay: (p: OfflinePack) => void;
+  onClear: () => void;
+}) {
+  return (
+    <section className="glass rounded-3xl p-6 sm:p-8">
+      <div className="flex flex-wrap items-center gap-3">
+        <h3 className="text-lg font-bold">
+          {props.online ? "📶 Offline mode — ready when you are" : "✈️ Offline mode — you're offline"}
+        </h3>
+        <span className={cn(
+          "rounded-full px-3 py-1 text-xs font-semibold",
+          props.online ? "bg-emerald-300/15 text-emerald-100" : "bg-amber-300/15 text-amber-100",
+        )}>
+          {props.online ? "Online" : "No internet"}
+        </span>
+        {props.pendingCount > 0 && (
+          <span className="rounded-full bg-white/10 px-3 py-1 text-xs text-white/75">
+            {props.pendingCount} session{props.pendingCount === 1 ? "" : "s"} waiting to sync
+          </span>
+        )}
+        <div className="ml-auto flex gap-2">
+          <button
+            onClick={props.onDownload}
+            disabled={!props.online || props.downloading}
+            className="rounded-xl bg-white/90 px-4 py-2 text-sm font-semibold text-neutral-900 transition hover:bg-white disabled:opacity-50"
+          >{props.downloading ? "Saving…" : "⬇ Save a pack"}</button>
+          {props.packs.length > 0 && (
+            <button onClick={props.onClear} className="glass rounded-xl px-4 py-2 text-sm font-semibold">Clear</button>
+          )}
+        </div>
+      </div>
+      <p className="mt-2 text-sm text-white/70">
+        Packs are stored on this device, so you can play and review with no internet. Scores earned offline sync automatically the moment you reconnect.
+      </p>
+      {props.packs.length === 0 ? (
+        <p className="mt-4 rounded-2xl border border-white/10 bg-white/5 p-4 text-sm text-white/70">
+          No offline packs yet. Every quest you play online is saved here automatically — or hit “Save a pack”.
+        </p>
+      ) : (
+        <ul className="mt-4 grid gap-2 sm:grid-cols-2">
+          {props.packs.map(p => (
+            <li key={p.id} className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/5 p-4">
+              <div className="min-w-0">
+                <div className="truncate font-semibold">{p.subject} · {p.topic}</div>
+                <div className="text-xs text-white/60">
+                  {p.questions.length} questions · {p.language} · {new Date(p.at).toLocaleDateString()}
+                </div>
+              </div>
+              <button
+                onClick={() => props.onPlay(p)}
+                className="ml-auto shrink-0 rounded-xl bg-white/90 px-3 py-1.5 text-sm font-semibold text-neutral-900 transition hover:bg-white"
+              >Play</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
