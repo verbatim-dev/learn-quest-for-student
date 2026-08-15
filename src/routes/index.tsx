@@ -1583,3 +1583,126 @@ function SpinWheelModal({ onClose, onPicked }: {
     </div>
   );
 }
+
+/* ─────────────  EXPLAIN LIKE A TEACHER  ───────────── */
+
+function TeacherSolution({ q, defaultOpen }: { q: Question; defaultOpen?: boolean }) {
+  const [open, setOpen] = useState(!!defaultOpen);
+  const steps = q.steps ?? [];
+  const examples = q.examples ?? [];
+  if (steps.length === 0 && examples.length === 0 && !q.misconception) return null;
+
+  return (
+    <div className="mt-4 overflow-hidden rounded-2xl border border-white/12 bg-white/6">
+      <button
+        type="button"
+        onClick={() => setOpen(o => !o)}
+        className="flex w-full items-center gap-2 px-4 py-3 text-left text-sm font-semibold transition hover:bg-white/6"
+      >
+        <span className="text-base">👩‍🏫</span>
+        <span>Explain like a teacher</span>
+        <span className="ml-auto text-white/60">{open ? "−" : "+"}</span>
+      </button>
+      {open && (
+        <div className="animate-pop space-y-4 border-t border-white/10 px-4 py-4 text-sm">
+          {steps.length > 0 && (
+            <div>
+              <div className="mb-2 text-xs uppercase tracking-wider text-white/55">Step by step</div>
+              <ol className="space-y-2">
+                {steps.map((s, i) => (
+                  <li key={i} className="flex gap-3">
+                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/15 text-xs font-bold">{i + 1}</span>
+                    <span className="pt-0.5 text-white/85">{s}</span>
+                  </li>
+                ))}
+              </ol>
+            </div>
+          )}
+          {q.misconception && (
+            <div className="rounded-xl bg-rose-300/10 p-3 text-white/85">
+              <span className="font-semibold text-rose-100">Common trap · </span>{q.misconception}
+            </div>
+          )}
+          {examples.length > 0 && (
+            <div>
+              <div className="mb-2 text-xs uppercase tracking-wider text-white/55">Related examples</div>
+              <ul className="grid gap-2 sm:grid-cols-2">
+                {examples.map((e, i) => (
+                  <li key={i} className="rounded-xl bg-white/6 p-3 text-white/80">{e}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ─────────────────────  OFFLINE MODE  ───────────────────── */
+
+function OfflinePanel(props: {
+  online: boolean;
+  packs: OfflinePack[];
+  downloading: boolean;
+  pendingCount: number;
+  onDownload: () => void;
+  onPlay: (p: OfflinePack) => void;
+  onClear: () => void;
+}) {
+  return (
+    <section className="glass rounded-3xl p-6 sm:p-8">
+      <div className="flex flex-wrap items-center gap-3">
+        <h3 className="text-lg font-bold">
+          {props.online ? "📶 Offline mode — ready when you are" : "✈️ Offline mode — you're offline"}
+        </h3>
+        <span className={cn(
+          "rounded-full px-3 py-1 text-xs font-semibold",
+          props.online ? "bg-emerald-300/15 text-emerald-100" : "bg-amber-300/15 text-amber-100",
+        )}>
+          {props.online ? "Online" : "No internet"}
+        </span>
+        {props.pendingCount > 0 && (
+          <span className="rounded-full bg-white/10 px-3 py-1 text-xs text-white/75">
+            {props.pendingCount} session{props.pendingCount === 1 ? "" : "s"} waiting to sync
+          </span>
+        )}
+        <div className="ml-auto flex gap-2">
+          <button
+            onClick={props.onDownload}
+            disabled={!props.online || props.downloading}
+            className="rounded-xl bg-white/90 px-4 py-2 text-sm font-semibold text-neutral-900 transition hover:bg-white disabled:opacity-50"
+          >{props.downloading ? "Saving…" : "⬇ Save a pack"}</button>
+          {props.packs.length > 0 && (
+            <button onClick={props.onClear} className="glass rounded-xl px-4 py-2 text-sm font-semibold">Clear</button>
+          )}
+        </div>
+      </div>
+      <p className="mt-2 text-sm text-white/70">
+        Packs are stored on this device, so you can play and review with no internet. Scores earned offline sync automatically the moment you reconnect.
+      </p>
+      {props.packs.length === 0 ? (
+        <p className="mt-4 rounded-2xl border border-white/10 bg-white/5 p-4 text-sm text-white/70">
+          No offline packs yet. Every quest you play online is saved here automatically — or hit “Save a pack”.
+        </p>
+      ) : (
+        <ul className="mt-4 grid gap-2 sm:grid-cols-2">
+          {props.packs.map(p => (
+            <li key={p.id} className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/5 p-4">
+              <div className="min-w-0">
+                <div className="truncate font-semibold">{p.subject} · {p.topic}</div>
+                <div className="text-xs text-white/60">
+                  {p.questions.length} questions · {p.language} · {new Date(p.at).toLocaleDateString()}
+                </div>
+              </div>
+              <button
+                onClick={() => props.onPlay(p)}
+                className="ml-auto shrink-0 rounded-xl bg-white/90 px-3 py-1.5 text-sm font-semibold text-neutral-900 transition hover:bg-white"
+              >Play</button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
