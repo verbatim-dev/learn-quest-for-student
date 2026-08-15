@@ -17,6 +17,7 @@ const Input = z.object({
   mode: z.string().optional().default(""),
   syllabus: z.enum(["topic", "full"]).optional().default("topic"),
   forbidQuestions: z.array(z.string()).optional().default([]),
+  curiosity: z.boolean().optional().default(false),
 });
 
 export type DifficultyTier = (typeof TIERS)[number];
