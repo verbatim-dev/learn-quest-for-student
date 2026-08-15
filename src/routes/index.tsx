@@ -393,6 +393,7 @@ function LearnQuest() {
           at: Date.now(), name, subject, topic: topic || (syllabus === "full" ? "Full syllabus" : "Surprise"),
           tier, correct, total: questions.length, score, language,
           classCode: classCode || undefined,
+          pending: !online,
         };
         const nextHistory = [entry, ...history].slice(0, 50);
         setHistory(nextHistory);
