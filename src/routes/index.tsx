@@ -74,6 +74,7 @@ const REVIEW_KEY  = "learnquest:review:v1";
 const SEEN_KEY    = "learnquest:seen:v1";
 const CHAR_KEY    = "learnquest:char:v1";
 const CLASS_KEY   = "learnquest:class:v1";
+const PACK_KEY    = "learnquest:packs:v1";
 
 type SavedState = {
   stage: Stage; name: string; grade: string; subject: string; topic: string;
@@ -86,6 +87,15 @@ type SavedState = {
 type HistoryEntry = {
   at: number; name: string; subject: string; topic: string; tier: DifficultyTier;
   correct: number; total: number; score: number; language: string; classCode?: string;
+  /** Played while offline — waiting to sync. */
+  pending?: boolean;
+};
+
+/** Offline pack: a downloaded quest kept on-device so play works with no internet. */
+type OfflinePack = {
+  id: string; at: number; subject: string; topic: string;
+  grade: string; language: string; tier: DifficultyTier;
+  questions: Question[];
 };
 
 type ReviewItem = {
