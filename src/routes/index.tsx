@@ -590,7 +590,7 @@ function SetupScreen(props: {
   character: string; setCharacter: (v: string) => void;
   char: typeof CHARACTERS[number];
   loading: boolean;
-  onStart: () => void; onRandom: () => void;
+  onStart: () => void; onRandom: () => void; onCuriosity: () => void;
 }) {
   const examSelected = props.exam !== "None";
   return (
