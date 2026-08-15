@@ -189,6 +189,7 @@ function LearnQuest() {
     setHistory(safeLoad<HistoryEntry[]>(HISTORY_KEY, []));
     setReviewDeck(safeLoad<ReviewItem[]>(REVIEW_KEY, []));
     setSeen(safeLoad<string[]>(SEEN_KEY, []));
+    setPacks(safeLoad<OfflinePack[]>(PACK_KEY, []));
     const savedChar = safeLoad<string>(CHAR_KEY, "");
     if (savedChar) setCharacter(savedChar);
     // Class code via URL hash: #class=ABC12
@@ -211,13 +212,74 @@ function LearnQuest() {
 
   useEffect(() => { if (hydrated) safeSave(CHAR_KEY, character); }, [hydrated, character]);
 
-  async function startGame(opts: { random?: boolean; subjectOverride?: string; topicOverride?: string; mode?: string } = {}) {
+  // When the connection returns, flush anything recorded offline.
+  useEffect(() => {
+    if (!hydrated || !online) return;
+    const pendingCount = history.filter(h => h.pending).length;
+    if (pendingCount === 0) return;
+    const synced = history.map(h => (h.pending ? { ...h, pending: false } : h));
+    setHistory(synced);
+    safeSave(HISTORY_KEY, synced);
+    toast.success(`Back online — synced ${pendingCount} offline session${pendingCount === 1 ? "" : "s"}.`);
+  }, [hydrated, online, history]);
+
+  function cachePack(qs: Question[], subjectUsed: string, topicUsed: string) {
+    const pack: OfflinePack = {
+      id: `${Date.now()}`, at: Date.now(), subject: subjectUsed,
+      topic: topicUsed || "Surprise", grade, language, tier, questions: qs,
+    };
+    const next = [pack, ...packs].slice(0, 12);
+    setPacks(next);
+    safeSave(PACK_KEY, next);
+  }
+
+  function playOfflinePack(pack: OfflinePack) {
+    const qs = pack.questions.map((q, i) => ({ ...q, level: i + 1 }));
+    setSubject(pack.subject);
+    setTopic(pack.topic === "Surprise" ? "" : pack.topic);
+    setQuestions(qs);
+    setCurrent(0);
+    setPicks(new Array(qs.length).fill(null));
+    setLocked(null); setScore(0); setStreak(0);
+    setIsReview(false);
+    setStage("playing");
+    setResumeAvailable(false);
+    toast.success("Playing an offline pack — no internet needed.");
+  }
+
+  async function downloadPacks() {
+    if (!online) { toast.error("You're offline — reconnect to download new packs."); return; }
+    if (!name.trim()) { toast.error("Enter your name first."); return; }
+    setDownloading(true);
+    try {
+      const qs = await gen({ data: {
+        name: name.trim(), grade, subject,
+        topic: syllabus === "full" ? "full syllabus sweep" : (topic.trim() || "surprise"),
+        exam: exam === "None" ? "" : exam,
+        random: !topic.trim(), count, tier, language, mode: "",
+        syllabus, forbidQuestions: seen,
+      }});
+      cachePack(qs, subject, topic.trim());
+      toast.success("Pack saved for offline play.");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not download a pack.");
+    } finally { setDownloading(false); }
+  }
+
+  async function startGame(opts: { random?: boolean; subjectOverride?: string; topicOverride?: string; mode?: string; curiosity?: boolean } = {}) {
     if (!name.trim()) { toast.error("Please enter your name to begin."); return; }
     const random = !!opts.random;
+    const curiosity = !!opts.curiosity;
     const effectiveSubject = opts.subjectOverride ?? subject;
     const effectiveTopic = opts.topicOverride ?? topic;
-    if (!random && syllabus === "topic" && !effectiveTopic.trim()) {
+    if (!random && !curiosity && syllabus === "topic" && !effectiveTopic.trim()) {
       toast.error("Type a topic, switch to Full Syllabus, or hit Random Play.");
+      return;
+    }
+    if (!online) {
+      const pack = packs.find(p => p.subject === effectiveSubject) ?? packs[0];
+      if (pack) { playOfflinePack(pack); return; }
+      toast.error("You're offline and have no saved packs. Reconnect once to download some.");
       return;
     }
     if (opts.subjectOverride) setSubject(opts.subjectOverride);
@@ -226,11 +288,14 @@ function LearnQuest() {
     try {
       const qs = await gen({ data: {
         name: name.trim(), grade, subject: effectiveSubject,
-        topic: random ? "surprise" : (syllabus === "full" ? "full syllabus sweep" : effectiveTopic.trim()),
-        exam: exam === "None" ? "" : exam,
-        random, count, tier, language,
+        topic: curiosity
+          ? "surprising everyday why-questions"
+          : random ? "surprise" : (syllabus === "full" ? "full syllabus sweep" : effectiveTopic.trim()),
+        exam: curiosity ? "" : (exam === "None" ? "" : exam),
+        random: random || curiosity, count, tier, language,
         mode: opts.mode ?? "",
-        syllabus: random ? "topic" : syllabus,
+        curiosity,
+        syllabus: (random || curiosity) ? "topic" : syllabus,
         forbidQuestions: seen,
       }});
       setQuestions(qs);
@@ -240,6 +305,7 @@ function LearnQuest() {
       setIsReview(false);
       setStage("playing");
       setResumeAvailable(false);
+      cachePack(qs, effectiveSubject, curiosity ? "Curiosity Quest" : effectiveTopic);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not build the quest. Try again.");
     } finally { setLoading(false); }
