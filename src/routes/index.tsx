@@ -1404,6 +1404,7 @@ function ResultsScreen(props: {
                   ))}
                 </div>
                 <p className="mt-3 text-white/85"><span className="font-semibold text-white">Why · </span>{q.explanation}</p>
+                <TeacherSolution q={q} defaultOpen={!right} />
                 {q.funFact && <p className="mt-2 text-sm text-white/70">Memory tip · {q.funFact}</p>}
               </li>
             );
