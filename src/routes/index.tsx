@@ -465,6 +465,16 @@ function LearnQuest() {
               loading={loading}
               onStart={() => startGame({ random: false })}
               onRandom={() => setWheelOpen(true)}
+              onCuriosity={() => startGame({ curiosity: true })}
+            />
+            <OfflinePanel
+              online={online}
+              packs={packs}
+              downloading={downloading}
+              onDownload={downloadPacks}
+              onPlay={playOfflinePack}
+              onClear={() => { setPacks([]); safeSave(PACK_KEY, []); }}
+              pendingCount={history.filter(h => h.pending).length}
             />
             <ReviewPanel deck={reviewDeck} onStart={startReview} onClear={() => { setReviewDeck([]); safeSave(REVIEW_KEY, []); }} />
             <MasteryHeatmap deck={reviewDeck} />
