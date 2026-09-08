@@ -464,6 +464,10 @@ function LearnQuest() {
   return (
     <div className="relative min-h-screen w-full overflow-hidden">
       <Toaster position="top-center" theme={theme === "light" ? "light" : "dark"} toastOptions={{ style: { background: "var(--popover)", border: "1px solid var(--glass-border)", backdropFilter: "blur(16px)", color: "var(--foreground)" } }} />
+      <BackgroundBlobs />
+
+      <main className="relative z-10 mx-auto flex min-h-screen max-w-6xl flex-col gap-8 px-5 py-8 sm:px-8">
+        <Header char={char} theme={theme} setTheme={setTheme} />
 
 
         {teacherView && stage === "setup" && (
