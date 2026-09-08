@@ -28,10 +28,24 @@ const EXAMS = [
   "None",
   // India
   "JEE", "NEET", "UPSC", "CAT", "GATE", "NET-JRF", "TET", "CLAT", "Olympiad",
+  "NDA", "CDS", "SSC CGL", "SSC CHSL", "IBPS PO", "SBI PO", "RRB NTPC",
+  "CA Foundation", "CS Executive", "NIFT", "NID", "CUET", "BITSAT", "VITEEE",
+  "AIIMS Nursing", "JAM", "XAT", "MAT", "AFCAT",
   // International
   "SAT", "ACT", "GRE", "GMAT", "LSAT", "MCAT", "IELTS", "TOEFL",
   "A-Levels", "IB Diploma", "AP Exams",
+  "Gaokao (China)", "Suneung / CSAT (Korea)", "EJU (Japan)", "JEE-equivalent: Konkurs (Iran)",
+  "Abitur (Germany)", "Baccalauréat (France)", "ENEM (Brazil)", "UTME / JAMB (Nigeria)",
+  "NAPLAN (Australia)", "MCAT Canada / CASPer", "TOPIK", "HSK", "JLPT", "DELF", "Goethe-Zertifikat",
 ];
+type ThemeMode = "light" | "dark" | "amoled";
+const THEME_KEY = "learnquest:theme:v1";
+const THEMES: { id: ThemeMode; label: string; icon: string }[] = [
+  { id: "light",  label: "Light",  icon: "☀️" },
+  { id: "dark",   label: "Dark",   icon: "🌙" },
+  { id: "amoled", label: "AMOLED", icon: "⬛" },
+];
+
 const LANGUAGES = ["English", "Hindi", "Spanish", "French", "German", "Portuguese", "Mandarin", "Arabic", "Japanese", "Bengali", "Tamil"];
 const TIERS: { id: DifficultyTier; label: string; hint: string }[] = [
   { id: "chill",       label: "Chill",       hint: "Warm-up pace" },
