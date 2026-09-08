@@ -463,11 +463,8 @@ function LearnQuest() {
 
   return (
     <div className="relative min-h-screen w-full overflow-hidden">
-      <Toaster position="top-center" theme="dark" toastOptions={{ style: { background: "oklch(0.28 0.012 240 / 0.85)", border: "1px solid oklch(1 0 0 / 0.18)", backdropFilter: "blur(16px)", color: "white" } }} />
-      <BackgroundBlobs />
+      <Toaster position="top-center" theme={theme === "light" ? "light" : "dark"} toastOptions={{ style: { background: "var(--popover)", border: "1px solid var(--glass-border)", backdropFilter: "blur(16px)", color: "var(--foreground)" } }} />
 
-      <main className="relative z-10 mx-auto flex min-h-screen max-w-6xl flex-col gap-8 px-5 py-8 sm:px-8">
-        <Header char={char} />
 
         {teacherView && stage === "setup" && (
           <TeacherDashboard
