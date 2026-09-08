@@ -83,6 +83,59 @@
   --foreground: oklch(0.98 0.005 240);
 }
 
+/* ---------- Themes ---------- */
+/* Light */
+html.theme-light {
+  --background: oklch(0.97 0.006 240);
+  --foreground: oklch(0.24 0.015 240);
+  --card: oklch(1 0 0 / 70%);
+  --card-foreground: oklch(0.24 0.015 240);
+  --popover: oklch(0.99 0.004 240);
+  --popover-foreground: oklch(0.24 0.015 240);
+  --primary: oklch(0.62 0.08 215);
+  --primary-foreground: oklch(0.99 0 0);
+  --secondary: oklch(0.9 0.012 230);
+  --secondary-foreground: oklch(0.25 0.01 240);
+  --muted: oklch(0.9 0.008 240 / 70%);
+  --muted-foreground: oklch(0.42 0.01 240);
+  --accent: oklch(0.72 0.07 200);
+  --accent-foreground: oklch(0.99 0 0);
+  --border: oklch(0.2 0.02 240 / 12%);
+  --input: oklch(0.2 0.02 240 / 8%);
+  --glass-bg: oklch(1 0 0 / 55%);
+  --glass-bg-strong: oklch(1 0 0 / 72%);
+  --glass-border: oklch(0.2 0.02 240 / 12%);
+  --glass-shadow: 0 18px 50px -18px oklch(0.3 0.02 240 / 0.28), inset 0 1px 0 0 oklch(1 0 0 / 0.7);
+  --gradient-aurora: radial-gradient(1200px 800px at 10% 10%, oklch(0.85 0.05 210 / 0.5), transparent 60%),
+    radial-gradient(1000px 700px at 90% 20%, oklch(0.9 0.03 240 / 0.55), transparent 60%),
+    radial-gradient(900px 900px at 50% 100%, oklch(0.92 0.04 190 / 0.5), transparent 60%);
+}
+/* Light theme: legacy white text/borders must flip to stay readable */
+html.theme-light [class*="text-white"] { color: var(--foreground); }
+html.theme-light [class*="bg-white/9"],
+html.theme-light [class*="bg-white/8"] { background-color: oklch(0.3 0.02 240) !important; color: oklch(0.99 0 0) !important; }
+html.theme-light [class*="text-neutral-9"] { color: oklch(0.99 0 0); }
+
+/* AMOLED black */
+html.theme-amoled {
+  --background: oklch(0 0 0);
+  --foreground: oklch(0.98 0 0);
+  --card: oklch(0.16 0 0 / 70%);
+  --popover: oklch(0.1 0 0);
+  --muted: oklch(0.22 0 0 / 70%);
+  --muted-foreground: oklch(0.78 0 0);
+  --border: oklch(1 0 0 / 10%);
+  --input: oklch(1 0 0 / 8%);
+  --glass-bg: oklch(1 0 0 / 4%);
+  --glass-bg-strong: oklch(1 0 0 / 8%);
+  --glass-border: oklch(1 0 0 / 12%);
+  --glass-shadow: 0 20px 60px -14px oklch(0 0 0 / 0.9), inset 0 1px 0 0 oklch(1 0 0 / 0.1);
+  --gradient-aurora: radial-gradient(1000px 700px at 12% 8%, oklch(0.35 0.03 210 / 0.28), transparent 62%),
+    radial-gradient(900px 700px at 88% 18%, oklch(0.3 0.02 240 / 0.3), transparent 62%);
+}
+html.theme-amoled body { background-attachment: fixed; }
+
+
 @layer base {
   * { border-color: var(--color-border); }
   html, body, #root { height: 100%; }
