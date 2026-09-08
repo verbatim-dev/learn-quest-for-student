@@ -571,9 +571,9 @@ function BackgroundBlobs() {
   );
 }
 
-function Header({ char }: { char: typeof CHARACTERS[number] }) {
+function Header({ char, theme, setTheme }: { char: typeof CHARACTERS[number]; theme: ThemeMode; setTheme: (t: ThemeMode) => void }) {
   return (
-    <header className="flex items-center justify-between">
+    <header className="flex items-center justify-between gap-3">
       <div className="flex items-center gap-3">
         <div className="glass-strong flex h-12 w-12 items-center justify-center rounded-2xl text-2xl">{char.emoji}</div>
         <div>
@@ -583,10 +583,27 @@ function Header({ char }: { char: typeof CHARACTERS[number] }) {
           <p className="text-xs text-white/60">Play. Learn. Level up.</p>
         </div>
       </div>
-      <span className="glass hidden rounded-full px-3 py-1.5 text-xs text-white/80 sm:inline">Progressive · AI-crafted · Saveable</span>
+      <div className="flex items-center gap-2">
+        <div className="glass flex items-center gap-1 rounded-full p-1">
+          {THEMES.map(t => (
+            <button
+              key={t.id}
+              onClick={() => setTheme(t.id)}
+              aria-label={`${t.label} theme`}
+              aria-pressed={theme === t.id}
+              title={`${t.label} theme`}
+              className={`rounded-full px-2.5 py-1.5 text-xs font-medium transition ${theme === t.id ? "bg-white/20 text-white" : "text-white/60 hover:text-white"}`}
+            >
+              <span className="mr-1">{t.icon}</span><span className="hidden sm:inline">{t.label}</span>
+            </button>
+          ))}
+        </div>
+        <span className="glass hidden rounded-full px-3 py-1.5 text-xs text-white/80 lg:inline">Progressive · AI-crafted · Saveable</span>
+      </div>
     </header>
   );
 }
+
 
 function ResumeBanner({ onResume, onDismiss }: { onResume: () => void; onDismiss: () => void }) {
   return (
