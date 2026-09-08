@@ -150,6 +150,22 @@ function LearnQuest() {
   const [syllabus, setSyllabus] = useState<Syllabus>("topic");
   const [character, setCharacter] = useState("fox");
   const [loading, setLoading] = useState(false);
+  const [theme, setTheme] = useState<ThemeMode>("dark");
+
+  // Theme: load once, then keep <html> class + storage in sync.
+  useEffect(() => {
+    const saved = safeLoad<ThemeMode>(THEME_KEY, "dark");
+    setTheme(saved);
+  }, []);
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const el = document.documentElement;
+    el.classList.remove("theme-light", "theme-dark", "theme-amoled");
+    el.classList.add(`theme-${theme}`);
+    el.classList.toggle("dark", theme !== "light");
+    safeSave(THEME_KEY, theme);
+  }, [theme]);
+
 
   const [questions, setQuestions] = useState<Question[]>([]);
   const [current, setCurrent] = useState(0);
