@@ -28,10 +28,24 @@ const EXAMS = [
   "None",
   // India
   "JEE", "NEET", "UPSC", "CAT", "GATE", "NET-JRF", "TET", "CLAT", "Olympiad",
+  "NDA", "CDS", "SSC CGL", "SSC CHSL", "IBPS PO", "SBI PO", "RRB NTPC",
+  "CA Foundation", "CS Executive", "NIFT", "NID", "CUET", "BITSAT", "VITEEE",
+  "AIIMS Nursing", "JAM", "XAT", "MAT", "AFCAT",
   // International
   "SAT", "ACT", "GRE", "GMAT", "LSAT", "MCAT", "IELTS", "TOEFL",
   "A-Levels", "IB Diploma", "AP Exams",
+  "Gaokao (China)", "Suneung / CSAT (Korea)", "EJU (Japan)", "JEE-equivalent: Konkurs (Iran)",
+  "Abitur (Germany)", "Baccalauréat (France)", "ENEM (Brazil)", "UTME / JAMB (Nigeria)",
+  "NAPLAN (Australia)", "MCAT Canada / CASPer", "TOPIK", "HSK", "JLPT", "DELF", "Goethe-Zertifikat",
 ];
+type ThemeMode = "light" | "dark" | "amoled";
+const THEME_KEY = "learnquest:theme:v1";
+const THEMES: { id: ThemeMode; label: string; icon: string }[] = [
+  { id: "light",  label: "Light",  icon: "☀️" },
+  { id: "dark",   label: "Dark",   icon: "🌙" },
+  { id: "amoled", label: "AMOLED", icon: "⬛" },
+];
+
 const LANGUAGES = ["English", "Hindi", "Spanish", "French", "German", "Portuguese", "Mandarin", "Arabic", "Japanese", "Bengali", "Tamil"];
 const TIERS: { id: DifficultyTier; label: string; hint: string }[] = [
   { id: "chill",       label: "Chill",       hint: "Warm-up pace" },
@@ -136,6 +150,22 @@ function LearnQuest() {
   const [syllabus, setSyllabus] = useState<Syllabus>("topic");
   const [character, setCharacter] = useState("fox");
   const [loading, setLoading] = useState(false);
+  const [theme, setTheme] = useState<ThemeMode>("dark");
+
+  // Theme: load once, then keep <html> class + storage in sync.
+  useEffect(() => {
+    const saved = safeLoad<ThemeMode>(THEME_KEY, "dark");
+    setTheme(saved);
+  }, []);
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    const el = document.documentElement;
+    el.classList.remove("theme-light", "theme-dark", "theme-amoled");
+    el.classList.add(`theme-${theme}`);
+    el.classList.toggle("dark", theme !== "light");
+    safeSave(THEME_KEY, theme);
+  }, [theme]);
+
 
   const [questions, setQuestions] = useState<Question[]>([]);
   const [current, setCurrent] = useState(0);
@@ -433,11 +463,12 @@ function LearnQuest() {
 
   return (
     <div className="relative min-h-screen w-full overflow-hidden">
-      <Toaster position="top-center" theme="dark" toastOptions={{ style: { background: "oklch(0.28 0.012 240 / 0.85)", border: "1px solid oklch(1 0 0 / 0.18)", backdropFilter: "blur(16px)", color: "white" } }} />
+      <Toaster position="top-center" theme={theme === "light" ? "light" : "dark"} toastOptions={{ style: { background: "var(--popover)", border: "1px solid var(--glass-border)", backdropFilter: "blur(16px)", color: "var(--foreground)" } }} />
       <BackgroundBlobs />
 
       <main className="relative z-10 mx-auto flex min-h-screen max-w-6xl flex-col gap-8 px-5 py-8 sm:px-8">
-        <Header char={char} />
+        <Header char={char} theme={theme} setTheme={setTheme} />
+
 
         {teacherView && stage === "setup" && (
           <TeacherDashboard
@@ -540,9 +571,9 @@ function BackgroundBlobs() {
   );
 }
 
-function Header({ char }: { char: typeof CHARACTERS[number] }) {
+function Header({ char, theme, setTheme }: { char: typeof CHARACTERS[number]; theme: ThemeMode; setTheme: (t: ThemeMode) => void }) {
   return (
-    <header className="flex items-center justify-between">
+    <header className="flex items-center justify-between gap-3">
       <div className="flex items-center gap-3">
         <div className="glass-strong flex h-12 w-12 items-center justify-center rounded-2xl text-2xl">{char.emoji}</div>
         <div>
@@ -552,10 +583,27 @@ function Header({ char }: { char: typeof CHARACTERS[number] }) {
           <p className="text-xs text-white/60">Play. Learn. Level up.</p>
         </div>
       </div>
-      <span className="glass hidden rounded-full px-3 py-1.5 text-xs text-white/80 sm:inline">Progressive · AI-crafted · Saveable</span>
+      <div className="flex items-center gap-2">
+        <div className="glass flex items-center gap-1 rounded-full p-1">
+          {THEMES.map(t => (
+            <button
+              key={t.id}
+              onClick={() => setTheme(t.id)}
+              aria-label={`${t.label} theme`}
+              aria-pressed={theme === t.id}
+              title={`${t.label} theme`}
+              className={`rounded-full px-2.5 py-1.5 text-xs font-medium transition ${theme === t.id ? "bg-white/20 text-white" : "text-white/60 hover:text-white"}`}
+            >
+              <span className="mr-1">{t.icon}</span><span className="hidden sm:inline">{t.label}</span>
+            </button>
+          ))}
+        </div>
+        <span className="glass hidden rounded-full px-3 py-1.5 text-xs text-white/80 lg:inline">Progressive · AI-crafted · Saveable</span>
+      </div>
     </header>
   );
 }
+
 
 function ResumeBanner({ onResume, onDismiss }: { onResume: () => void; onDismiss: () => void }) {
   return (
