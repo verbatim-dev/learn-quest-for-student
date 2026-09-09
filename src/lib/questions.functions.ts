@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { callGateway } from "./ai-gateway.server";
+import { getExamBank, getExamUnits } from "./syllabus-banks";
 
 const TIERS = ["chill", "balanced", "challenging", "expert"] as const;
 
@@ -18,6 +19,8 @@ const Input = z.object({
   syllabus: z.enum(["topic", "full"]).optional().default("topic"),
   forbidQuestions: z.array(z.string()).optional().default([]),
   curiosity: z.boolean().optional().default(false),
+  /** Full exam-length practice paper mode (timed, real paper pattern). */
+  paper: z.boolean().optional().default(false),
 });
 
 export type DifficultyTier = (typeof TIERS)[number];
@@ -78,6 +81,19 @@ export const generateQuestions = createServerFn({ method: "POST" })
     * If the subject "${data.subject}" is NOT part of ${data.exam}'s syllabus, pick the closest in-syllabus subject and note it briefly in the first explanation.`
       : `- Target exam: general learning.`;
 
+    // Real syllabus bank: exact unit list + paper pattern for the chosen exam.
+    const bank = examSet ? getExamBank(data.exam) : null;
+    const unitInfo = examSet ? getExamUnits(data.exam, data.subject) : null;
+    const bankLine = bank && unitInfo
+      ? `\nREAL SYLLABUS BANK for ${bank.label} — ${unitInfo.subject}. Draw EVERY question from these official units, and name the unit at the start of each explanation:
+${unitInfo.units.map((u, i) => `  ${i + 1}. ${u}`).join("\n")}
+Paper pattern to imitate: ${bank.paper.questions} questions in ${bank.paper.durationMin} minutes — ${bank.paper.sections.map(s => `${s.name} (${s.questions}Q${s.marksPerQ ? `, ${s.marksPerQ} marks each` : ""})`).join("; ")}.${bank.paper.marking ? `\nMarking scheme: ${bank.paper.marking}` : ""}${bank.notes ? `\nExaminer notes: ${bank.notes}` : ""}`
+      : "";
+
+    const paperLine = data.paper && bank
+      ? `\nPRACTICE PAPER MODE: build this like a real ${bank.label} paper sitting, not a tutorial. Spread questions across the units above in roughly the official section weightage, mix straightforward and killer questions the way the real paper does, and keep every stem self-contained and exam-worded.`
+      : "";
+
     const forbidLine = data.forbidQuestions.length > 0
       ? `\nFORBIDDEN — do NOT repeat, paraphrase, or reuse any of these previously-seen question stems (write completely fresh questions):\n${data.forbidQuestions.slice(-80).map((q, i) => `  ${i + 1}. ${q.slice(0, 160)}`).join("\n")}`
       : "";
@@ -101,7 +117,7 @@ ${syllabusLine}
 ${examLine}
 - Overall difficulty tier: ${data.tier}${examSet ? " (auto-boosted for exam)" : ""}
 - Output language: ${data.language} (write EVERY question, option, explanation, step, example and fun fact in ${data.language})
-${modeLine}${curiosityLine}${forbidLine}
+${modeLine}${bankLine}${paperLine}${curiosityLine}${forbidLine}
 
 Generate EXACTLY ${data.count} multiple-choice questions that TEACH the concept progressively. Difficulty per question in order: ${ladder.join(", ")}. Each question must:
 - Have 4 options, exactly one correct

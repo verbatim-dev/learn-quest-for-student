@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { toast, Toaster } from "sonner";
 import jsPDF from "jspdf";
 import { generateQuestions, type DifficultyTier, type Question } from "@/lib/questions.functions";
+import { getExamBank, paperPlan, type ExamBlueprint } from "@/lib/syllabus-banks";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/")({
@@ -112,6 +113,12 @@ type OfflinePack = {
   questions: Question[];
 };
 
+/** Metadata for a timed practice paper sitting. */
+type PaperMeta = {
+  exam: string; label: string; durationMin: number; questions: number;
+  marking?: string; sections: { name: string; questions: number; marksPerQ?: number }[];
+};
+
 type ReviewItem = {
   q: Question; subject: string; topic: string;
   dueAt: number; interval: number; addedAt: number;
@@ -151,6 +158,11 @@ function LearnQuest() {
   const [character, setCharacter] = useState("fox");
   const [loading, setLoading] = useState(false);
   const [theme, setTheme] = useState<ThemeMode>("dark");
+
+  // Practice paper mode (timed, real exam pattern)
+  const [paperMeta, setPaperMeta] = useState<PaperMeta | null>(null);
+  const [deadline, setDeadline] = useState<number | null>(null);
+  const [timeLeft, setTimeLeft] = useState(0);
 
   // Theme: load once, then keep <html> class + storage in sync.
   useEffect(() => {
@@ -200,6 +212,22 @@ function LearnQuest() {
     return () => { window.removeEventListener("online", up); window.removeEventListener("offline", down); };
   }, []);
 
+
+  // Practice-paper countdown: auto-submits when the clock runs out.
+  useEffect(() => {
+    if (deadline === null || stage !== "playing") { setTimeLeft(0); return; }
+    const tick = () => {
+      const left = Math.max(0, Math.round((deadline - Date.now()) / 1000));
+      setTimeLeft(left);
+      if (left === 0) {
+        toast("Time's up — paper submitted.", { description: "Your answer key and solutions are below." });
+        finishQuest(picks);
+      }
+    };
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [deadline, stage, picks]);
 
   useEffect(() => {
     const saved = safeLoad<SavedState | null>(SAVE_KEY, null);
@@ -333,6 +361,7 @@ function LearnQuest() {
       setPicks(new Array(qs.length).fill(null));
       setLocked(null); setScore(0); setStreak(0);
       setIsReview(false);
+      setPaperMeta(null); setDeadline(null);
       setStage("playing");
       setResumeAvailable(false);
       cachePack(qs, effectiveSubject, curiosity ? "Curiosity Quest" : effectiveTopic);
@@ -413,9 +442,8 @@ function LearnQuest() {
     safeSave(REVIEW_KEY, deck);
   }
 
-  function nextLevel() {
-    if (current + 1 >= questions.length) {
-      const finalPicks = picks;
+  function finishQuest(finalPicks: (number | null)[]) {
+    {
       const correct = questions.filter((q, i) => finalPicks[i] === q.answerIndex).length;
       const pct = Math.round((correct / questions.length) * 100);
       if (!isReview) {
@@ -446,17 +474,56 @@ function LearnQuest() {
         }
       }
       finalizeReviewDeck(finalPicks);
+      setDeadline(null);
       setStage("results");
       return;
     }
+  }
+
+  function nextLevel() {
+    if (current + 1 >= questions.length) { finishQuest(picks); return; }
     setCurrent(c => c + 1);
     setLocked(null);
+  }
+
+  // Practice paper: full exam-length paper on the real pattern, against the clock.
+  async function startPaper() {
+    if (!name.trim()) { toast.error("Please enter your name to begin."); return; }
+    if (exam === "None") { toast.error("Pick an exam first — the paper follows its real pattern."); return; }
+    if (!online) { toast.error("Practice papers need internet. Try an offline pack instead."); return; }
+    const plan = paperPlan(exam);
+    setLoading(true);
+    try {
+      const qs = await gen({ data: {
+        name: name.trim(), grade, subject,
+        topic: "full paper across the official syllabus",
+        exam, random: false, count: plan.questions, tier: "expert",
+        language, mode: "", syllabus: "full", paper: true, forbidQuestions: seen,
+      }});
+      const bank = plan.bank;
+      setPaperMeta({
+        exam, label: bank?.label ?? exam,
+        durationMin: plan.durationMin, questions: qs.length,
+        marking: bank?.paper.marking, sections: bank?.paper.sections ?? [],
+      });
+      setQuestions(qs);
+      setCurrent(0);
+      setPicks(new Array(qs.length).fill(null));
+      setLocked(null); setScore(0); setStreak(0);
+      setIsReview(false);
+      setStage("playing");
+      setResumeAvailable(false);
+      setDeadline(Date.now() + plan.durationMin * 60 * 1000);
+      toast.success(`Practice paper started — ${qs.length} questions in ${plan.durationMin} minutes.`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not build the paper. Try again.");
+    } finally { setLoading(false); }
   }
 
   function reset() {
     setStage("setup"); setQuestions([]); setCurrent(0); setPicks([]);
     setLocked(null); setScore(0); setStreak(0); setIsReview(false);
-    setResumeAvailable(false);
+    setResumeAvailable(false); setPaperMeta(null); setDeadline(null);
   }
 
   const char = CHARACTERS.find(c => c.id === character) ?? CHARACTERS[0];
@@ -497,6 +564,7 @@ function LearnQuest() {
               onStart={() => startGame({ random: false })}
               onRandom={() => setWheelOpen(true)}
               onCuriosity={() => startGame({ curiosity: true })}
+              onPaper={startPaper}
             />
             <OfflinePanel
               online={online}
@@ -509,6 +577,7 @@ function LearnQuest() {
             />
             <ReviewPanel deck={reviewDeck} onStart={startReview} onClear={() => { setReviewDeck([]); safeSave(REVIEW_KEY, []); }} />
             <MasteryHeatmap deck={reviewDeck} />
+            <WeeklyPlanner deck={reviewDeck} onStart={startReview} />
             {history.length > 0 && (
               <>
                 <Dashboard history={history} />
@@ -539,6 +608,8 @@ function LearnQuest() {
             questions={questions} current={current} locked={locked}
             score={score} streak={streak} picks={picks}
             onPick={pick} onNext={nextLevel} onQuit={reset}
+            paperMeta={paperMeta} timeLeft={timeLeft}
+            onSubmitPaper={() => finishQuest(picks)}
           />
         )}
 
@@ -548,6 +619,7 @@ function LearnQuest() {
             subject={subject} topic={topic} tier={tier}
             questions={questions} picks={picks} score={score}
             reviewDeck={reviewDeck}
+            paperMeta={paperMeta}
             onRestart={reset}
           />
         )}
@@ -639,6 +711,7 @@ function SetupScreen(props: {
   char: typeof CHARACTERS[number];
   loading: boolean;
   onStart: () => void; onRandom: () => void; onCuriosity: () => void;
+  onPaper: () => void;
 }) {
   const examSelected = props.exam !== "None";
   return (
@@ -711,7 +784,7 @@ function SetupScreen(props: {
 
           {examSelected && (
             <div className="glass rounded-xl px-4 py-3 text-sm text-white/80">
-              ⚡ <span className="font-semibold">Exam mode on.</span> Difficulty is auto-boosted to exam-tier and every question stays within the <span className="font-semibold">{props.exam}</span> syllabus.
+              ⚡ <span className="font-semibold">Exam mode on.</span> Difficulty is auto-boosted to exam-tier and every question is drawn from the real <span className="font-semibold">{props.exam}</span> syllabus bank below.
             </div>
           )}
 
@@ -782,12 +855,21 @@ function SetupScreen(props: {
               className="glass rounded-2xl px-6 py-3.5 font-semibold text-white transition hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
               title="Only surprising real-life 'why does that happen?' questions"
             >💡 Curiosity Quest</button>
+            {examSelected && (
+              <button
+                disabled={props.loading}
+                onClick={props.onPaper}
+                className="glass rounded-2xl px-6 py-3.5 font-semibold text-white transition hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
+                title="Full exam-length paper, timed, with a printable answer key"
+              >📝 Practice Paper</button>
+            )}
           </div>
         </div>
       </div>
 
       <div className="flex flex-col gap-6">
         <MascotCard name={props.name} char={props.char} />
+        {examSelected && <ExamBlueprintCard exam={props.exam} subject={props.subject} onPickUnit={props.setTopic} />}
         <QuickTips />
       </div>
     </section>
@@ -1140,6 +1222,7 @@ function PlayScreen(props: {
   score: number; streak: number;
   picks: (number | null)[];
   onPick: (i: number) => void; onNext: () => void; onQuit: () => void;
+  paperMeta: PaperMeta | null; timeLeft: number; onSubmitPaper: () => void;
 }) {
   const q = props.questions[props.current];
   const meta = DIFF_META[q.difficulty] ?? DIFF_META.easy;
@@ -1156,8 +1239,19 @@ function PlayScreen(props: {
             <span className="text-white/80">{meta.icon}</span> Level {q.level} · {meta.label}
           </div>
           <div className="flex items-center gap-3 text-sm text-white/70">
-            <span>Level {props.current + 1} of {total}</span>
-            <button onClick={props.onQuit} className="text-xs text-white/50 hover:text-white/90">Save & exit</button>
+            {props.paperMeta && (
+              <span
+                className={cn(
+                  "glass rounded-full px-3 py-1.5 font-semibold tabular-nums",
+                  props.timeLeft <= 60 && "text-rose-200",
+                )}
+                title={`${props.paperMeta.label} — ${props.paperMeta.durationMin} minute paper`}
+              >⏱ {formatClock(props.timeLeft)}</span>
+            )}
+            <span>{props.paperMeta ? "Question" : "Level"} {props.current + 1} of {total}</span>
+            {props.paperMeta
+              ? <button onClick={props.onSubmitPaper} className="text-xs text-white/60 hover:text-white/90">Submit paper</button>
+              : <button onClick={props.onQuit} className="text-xs text-white/50 hover:text-white/90">Save &amp; exit</button>}
           </div>
         </div>
 
@@ -1279,6 +1373,7 @@ function ResultsScreen(props: {
   subject: string; topic: string; tier: DifficultyTier;
   questions: Question[]; picks: (number | null)[]; score: number;
   reviewDeck: ReviewItem[];
+  paperMeta: PaperMeta | null;
   onRestart: () => void;
 }) {
   const correct = props.questions.filter((q, i) => props.picks[i] === q.answerIndex).length;
@@ -1358,6 +1453,41 @@ function ResultsScreen(props: {
     toast.success("PDF downloaded.");
   }
 
+  function downloadAnswerKeyPdf() {
+    const pm = props.paperMeta;
+    const lines: string[] = [];
+    lines.push(`Paper: ${pm?.label ?? props.subject}`);
+    lines.push(`Candidate: ${props.name || "Anonymous"}`);
+    lines.push(`Questions: ${total} · Time allowed: ${pm?.durationMin ?? "—"} min · Date: ${new Date().toLocaleString()}`);
+    if (pm?.sections?.length) lines.push(`Pattern: ${pm.sections.map(x => `${x.name} (${x.questions}Q)`).join("; ")}`);
+    if (pm?.marking) lines.push(`Marking: ${pm.marking}`);
+    lines.push("");
+    lines.push("ANSWER KEY");
+    const per = 6;
+    for (let i = 0; i < total; i += per) {
+      lines.push(props.questions.slice(i, i + per)
+        .map((q, k) => `Q${i + k + 1}: ${String.fromCharCode(65 + q.answerIndex)}`)
+        .join("    "));
+    }
+    lines.push("");
+    lines.push(`Your result: ${correct}/${total} (${pct}%)`);
+    lines.push("");
+    lines.push("SOLUTIONS");
+    props.questions.forEach((q, i) => {
+      lines.push(`Q${i + 1}. ${q.question}`);
+      lines.push(`  Correct: ${String.fromCharCode(65 + q.answerIndex)}. ${q.options[q.answerIndex] ?? ""}`);
+      const p = props.picks[i];
+      lines.push(`  Your answer: ${p === null || p === undefined ? "not attempted" : `${String.fromCharCode(65 + p)}. ${q.options[p] ?? ""}`}`);
+      lines.push(`  Solution: ${q.explanation}`);
+      (q.steps ?? []).forEach((st, si) => lines.push(`    ${si + 1}) ${st}`));
+      lines.push("");
+    });
+    const doc = renderPdf("LearnQuest — Practice Paper Answer Key", lines);
+    doc.autoPrint();
+    doc.save(`learnquest-${(pm?.exam ?? props.subject).replace(/\s+/g, "-").toLowerCase()}-answer-key.pdf`);
+    toast.success("Answer key ready to print.");
+  }
+
   function downloadReviewPdf() {
     const lines: string[] = [];
     lines.push(`Spaced Repetition Review Deck`);
@@ -1388,7 +1518,9 @@ function ResultsScreen(props: {
         <div className="grid gap-6 sm:grid-cols-[auto_1fr_auto] sm:items-center">
           <div className="animate-floaty mx-auto flex h-28 w-28 items-center justify-center rounded-full bg-white/10 text-6xl ring-1 ring-white/20">{props.char.emoji}</div>
           <div>
-            <div className="text-sm uppercase tracking-wider text-white/60">Quest complete</div>
+            <div className="text-sm uppercase tracking-wider text-white/60">
+              {props.paperMeta ? `Paper complete · ${props.paperMeta.label}` : "Quest complete"}
+            </div>
             <h2 className="text-3xl font-bold sm:text-4xl">
               {props.name ? `${props.name}, you're a ` : ""}<span className="text-gradient">{grade.title}</span>
             </h2>
@@ -1402,6 +1534,9 @@ function ResultsScreen(props: {
         <div className="mt-6 flex flex-wrap gap-3">
           <button onClick={props.onRestart} className="rounded-2xl bg-white/95 px-6 py-3 font-bold text-neutral-900 transition hover:scale-[1.02] hover:bg-white">↻ Play Again</button>
           <button onClick={downloadPdf} className="glass rounded-2xl px-6 py-3 font-semibold">⬇ Download PDF</button>
+          {props.paperMeta && (
+            <button onClick={downloadAnswerKeyPdf} className="glass rounded-2xl px-6 py-3 font-semibold">🖨 Printable answer key</button>
+          )}
           <button onClick={downloadReviewPdf} className="glass rounded-2xl px-6 py-3 font-semibold">⬇ Review deck PDF</button>
           <button onClick={downloadTxt} className="glass rounded-2xl px-6 py-3 font-semibold">⤓ Download .txt</button>
         </div>
@@ -1458,6 +1593,132 @@ function ResultsScreen(props: {
             );
           })}
         </ol>
+      </div>
+    </section>
+  );
+}
+
+/* ─────────────  EXAM SYLLABUS BANK + PAPER  ───────────── */
+
+function formatClock(sec: number) {
+  const m = Math.floor(sec / 60), s = sec % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+function ExamBlueprintCard({ exam, subject, onPickUnit }: { exam: string; subject: string; onPickUnit: (t: string) => void }) {
+  const bank: ExamBlueprint | null = getExamBank(exam);
+  const plan = paperPlan(exam);
+  const [open, setOpen] = useState(false);
+  if (!bank) {
+    return (
+      <div className="glass rounded-3xl p-5 text-sm text-white/70">
+        No official unit list stored for <span className="font-semibold text-white/90">{exam}</span> yet — questions still stay exam-styled and exam-tough.
+      </div>
+    );
+  }
+  const units = bank.units[subject] ?? Object.values(bank.units)[0] ?? [];
+  const unitSubject = bank.units[subject] ? subject : Object.keys(bank.units)[0];
+  return (
+    <div className="glass rounded-3xl p-5">
+      <h4 className="text-sm font-bold uppercase tracking-wider text-white/70">Syllabus bank</h4>
+      <p className="mt-1 text-sm text-white/80">{bank.label}</p>
+      <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
+        <div className="glass rounded-xl px-3 py-2">Real paper · <span className="font-semibold">{bank.paper.questions}Q / {bank.paper.durationMin}m</span></div>
+        <div className="glass rounded-xl px-3 py-2">Practice · <span className="font-semibold">{plan.questions}Q / {plan.durationMin}m</span></div>
+      </div>
+      {bank.paper.marking && <p className="mt-2 text-xs text-white/60">{bank.paper.marking}</p>}
+      <button onClick={() => setOpen(o => !o)} className="mt-3 text-xs font-semibold text-white/75 hover:text-white">
+        {open ? "Hide" : "Show"} official units for {unitSubject} ({units.length})
+      </button>
+      {open && (
+        <ul className="mt-3 flex flex-wrap gap-1.5">
+          {units.map(u => (
+            <li key={u}>
+              <button
+                onClick={() => { onPickUnit(u); toast.success(`Topic set to “${u}”.`); }}
+                className="glass rounded-full px-2.5 py-1 text-xs text-white/85 transition hover:bg-white/15"
+              >{u}</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {bank.notes && <p className="mt-3 text-xs text-white/55">{bank.notes}</p>}
+    </div>
+  );
+}
+
+/* ─────────────  WEEKLY PLANNER  ───────────── */
+
+function WeeklyPlanner({ deck, onStart }: { deck: ReviewItem[]; onStart: () => void }) {
+  if (deck.length === 0) return null;
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const start = today.getTime();
+
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const from = start + i * DAY_MS;
+    const to = from + DAY_MS;
+    // Day 0 also absorbs everything already overdue.
+    const items = deck.filter(r => (i === 0 ? r.dueAt < to : r.dueAt >= from && r.dueAt < to));
+    const topics = [...new Set(items.map(r => `${r.subject} · ${r.topic}`))];
+    return { date: new Date(from), items, topics, minutes: Math.max(0, Math.round(items.length * 1.5)) };
+  });
+
+  // Weakest first: lowest hit rate across the deck.
+  const weakest = [...new Map(deck.map(r => [`${r.subject} · ${r.topic}`, r])).keys()]
+    .map(key => {
+      const rows = deck.filter(r => `${r.subject} · ${r.topic}` === key);
+      const attempts = rows.reduce((a, r) => a + r.attempts, 0);
+      const hits = rows.reduce((a, r) => a + r.hits, 0);
+      return { key, cards: rows.length, rate: attempts ? Math.round((hits / attempts) * 100) : 0 };
+    })
+    .sort((a, b) => a.rate - b.rate || b.cards - a.cards)
+    .slice(0, 5);
+
+  const dueToday = days[0].items.length;
+
+  return (
+    <section className="glass-strong rounded-3xl p-6 sm:p-8">
+      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h3 className="text-lg font-bold">Weekly planner</h3>
+          <p className="text-sm text-white/65">
+            Your review sessions for the next 7 days · {dueToday} card{dueToday === 1 ? "" : "s"} due today
+          </p>
+        </div>
+        <button onClick={onStart} className="rounded-2xl bg-white/90 px-5 py-2.5 text-sm font-bold text-neutral-900 transition hover:bg-white">
+          Start today&apos;s session →
+        </button>
+      </div>
+
+      <div className="grid gap-2 sm:grid-cols-4 lg:grid-cols-7">
+        {days.map((d, i) => (
+          <div key={i} className={cn("glass rounded-2xl p-3", d.items.length > 0 && "ring-1 ring-white/25")}>
+            <div className="text-xs uppercase tracking-wider text-white/60">
+              {i === 0 ? "Today" : d.date.toLocaleDateString(undefined, { weekday: "short" })}
+            </div>
+            <div className="mt-1 text-2xl font-bold tabular-nums">{d.items.length}</div>
+            <div className="text-xs text-white/60">{d.items.length ? `~${d.minutes} min` : "Rest day"}</div>
+            {d.topics.slice(0, 2).map(t => (
+              <div key={t} className="mt-1 truncate text-[11px] text-white/70" title={t}>{t}</div>
+            ))}
+            {d.topics.length > 2 && <div className="text-[11px] text-white/45">+{d.topics.length - 2} more</div>}
+          </div>
+        ))}
+      </div>
+
+      <div className="mt-5">
+        <h4 className="mb-2 text-sm font-bold uppercase tracking-wider text-white/70">Study these next</h4>
+        <ul className="grid gap-2 sm:grid-cols-2">
+          {weakest.map((w, i) => (
+            <li key={w.key} className="glass flex items-center justify-between rounded-2xl px-4 py-3">
+              <div className="min-w-0">
+                <div className="truncate font-semibold">{i + 1}. {w.key}</div>
+                <div className="text-xs text-white/60">{w.cards} card{w.cards === 1 ? "" : "s"} in deck</div>
+              </div>
+              <div className="text-sm font-bold text-white/85">{w.rate}%</div>
+            </li>
+          ))}
+        </ul>
       </div>
     </section>
   );
