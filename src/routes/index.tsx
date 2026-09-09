@@ -1453,6 +1453,41 @@ function ResultsScreen(props: {
     toast.success("PDF downloaded.");
   }
 
+  function downloadAnswerKeyPdf() {
+    const pm = props.paperMeta;
+    const lines: string[] = [];
+    lines.push(`Paper: ${pm?.label ?? props.subject}`);
+    lines.push(`Candidate: ${props.name || "Anonymous"}`);
+    lines.push(`Questions: ${total} · Time allowed: ${pm?.durationMin ?? "—"} min · Date: ${new Date().toLocaleString()}`);
+    if (pm?.sections?.length) lines.push(`Pattern: ${pm.sections.map(x => `${x.name} (${x.questions}Q)`).join("; ")}`);
+    if (pm?.marking) lines.push(`Marking: ${pm.marking}`);
+    lines.push("");
+    lines.push("ANSWER KEY");
+    const per = 6;
+    for (let i = 0; i < total; i += per) {
+      lines.push(props.questions.slice(i, i + per)
+        .map((q, k) => `Q${i + k + 1}: ${String.fromCharCode(65 + q.answerIndex)}`)
+        .join("    "));
+    }
+    lines.push("");
+    lines.push(`Your result: ${correct}/${total} (${pct}%)`);
+    lines.push("");
+    lines.push("SOLUTIONS");
+    props.questions.forEach((q, i) => {
+      lines.push(`Q${i + 1}. ${q.question}`);
+      lines.push(`  Correct: ${String.fromCharCode(65 + q.answerIndex)}. ${q.options[q.answerIndex] ?? ""}`);
+      const p = props.picks[i];
+      lines.push(`  Your answer: ${p === null || p === undefined ? "not attempted" : `${String.fromCharCode(65 + p)}. ${q.options[p] ?? ""}`}`);
+      lines.push(`  Solution: ${q.explanation}`);
+      (q.steps ?? []).forEach((st, si) => lines.push(`    ${si + 1}) ${st}`));
+      lines.push("");
+    });
+    const doc = renderPdf("LearnQuest — Practice Paper Answer Key", lines);
+    doc.autoPrint();
+    doc.save(`learnquest-${(pm?.exam ?? props.subject).replace(/\s+/g, "-").toLowerCase()}-answer-key.pdf`);
+    toast.success("Answer key ready to print.");
+  }
+
   function downloadReviewPdf() {
     const lines: string[] = [];
     lines.push(`Spaced Repetition Review Deck`);
@@ -1483,7 +1518,9 @@ function ResultsScreen(props: {
         <div className="grid gap-6 sm:grid-cols-[auto_1fr_auto] sm:items-center">
           <div className="animate-floaty mx-auto flex h-28 w-28 items-center justify-center rounded-full bg-white/10 text-6xl ring-1 ring-white/20">{props.char.emoji}</div>
           <div>
-            <div className="text-sm uppercase tracking-wider text-white/60">Quest complete</div>
+            <div className="text-sm uppercase tracking-wider text-white/60">
+              {props.paperMeta ? `Paper complete · ${props.paperMeta.label}` : "Quest complete"}
+            </div>
             <h2 className="text-3xl font-bold sm:text-4xl">
               {props.name ? `${props.name}, you're a ` : ""}<span className="text-gradient">{grade.title}</span>
             </h2>
@@ -1497,6 +1534,9 @@ function ResultsScreen(props: {
         <div className="mt-6 flex flex-wrap gap-3">
           <button onClick={props.onRestart} className="rounded-2xl bg-white/95 px-6 py-3 font-bold text-neutral-900 transition hover:scale-[1.02] hover:bg-white">↻ Play Again</button>
           <button onClick={downloadPdf} className="glass rounded-2xl px-6 py-3 font-semibold">⬇ Download PDF</button>
+          {props.paperMeta && (
+            <button onClick={downloadAnswerKeyPdf} className="glass rounded-2xl px-6 py-3 font-semibold">🖨 Printable answer key</button>
+          )}
           <button onClick={downloadReviewPdf} className="glass rounded-2xl px-6 py-3 font-semibold">⬇ Review deck PDF</button>
           <button onClick={downloadTxt} className="glass rounded-2xl px-6 py-3 font-semibold">⤓ Download .txt</button>
         </div>
@@ -1553,6 +1593,132 @@ function ResultsScreen(props: {
             );
           })}
         </ol>
+      </div>
+    </section>
+  );
+}
+
+/* ─────────────  EXAM SYLLABUS BANK + PAPER  ───────────── */
+
+function formatClock(sec: number) {
+  const m = Math.floor(sec / 60), s = sec % 60;
+  return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
+}
+
+function ExamBlueprintCard({ exam, subject, onPickUnit }: { exam: string; subject: string; onPickUnit: (t: string) => void }) {
+  const bank: ExamBlueprint | null = getExamBank(exam);
+  const plan = paperPlan(exam);
+  const [open, setOpen] = useState(false);
+  if (!bank) {
+    return (
+      <div className="glass rounded-3xl p-5 text-sm text-white/70">
+        No official unit list stored for <span className="font-semibold text-white/90">{exam}</span> yet — questions still stay exam-styled and exam-tough.
+      </div>
+    );
+  }
+  const units = bank.units[subject] ?? Object.values(bank.units)[0] ?? [];
+  const unitSubject = bank.units[subject] ? subject : Object.keys(bank.units)[0];
+  return (
+    <div className="glass rounded-3xl p-5">
+      <h4 className="text-sm font-bold uppercase tracking-wider text-white/70">Syllabus bank</h4>
+      <p className="mt-1 text-sm text-white/80">{bank.label}</p>
+      <div className="mt-3 grid grid-cols-2 gap-2 text-xs">
+        <div className="glass rounded-xl px-3 py-2">Real paper · <span className="font-semibold">{bank.paper.questions}Q / {bank.paper.durationMin}m</span></div>
+        <div className="glass rounded-xl px-3 py-2">Practice · <span className="font-semibold">{plan.questions}Q / {plan.durationMin}m</span></div>
+      </div>
+      {bank.paper.marking && <p className="mt-2 text-xs text-white/60">{bank.paper.marking}</p>}
+      <button onClick={() => setOpen(o => !o)} className="mt-3 text-xs font-semibold text-white/75 hover:text-white">
+        {open ? "Hide" : "Show"} official units for {unitSubject} ({units.length})
+      </button>
+      {open && (
+        <ul className="mt-3 flex flex-wrap gap-1.5">
+          {units.map(u => (
+            <li key={u}>
+              <button
+                onClick={() => { onPickUnit(u); toast.success(`Topic set to “${u}”.`); }}
+                className="glass rounded-full px-2.5 py-1 text-xs text-white/85 transition hover:bg-white/15"
+              >{u}</button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {bank.notes && <p className="mt-3 text-xs text-white/55">{bank.notes}</p>}
+    </div>
+  );
+}
+
+/* ─────────────  WEEKLY PLANNER  ───────────── */
+
+function WeeklyPlanner({ deck, onStart }: { deck: ReviewItem[]; onStart: () => void }) {
+  if (deck.length === 0) return null;
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const start = today.getTime();
+
+  const days = Array.from({ length: 7 }, (_, i) => {
+    const from = start + i * DAY_MS;
+    const to = from + DAY_MS;
+    // Day 0 also absorbs everything already overdue.
+    const items = deck.filter(r => (i === 0 ? r.dueAt < to : r.dueAt >= from && r.dueAt < to));
+    const topics = [...new Set(items.map(r => `${r.subject} · ${r.topic}`))];
+    return { date: new Date(from), items, topics, minutes: Math.max(0, Math.round(items.length * 1.5)) };
+  });
+
+  // Weakest first: lowest hit rate across the deck.
+  const weakest = [...new Map(deck.map(r => [`${r.subject} · ${r.topic}`, r])).keys()]
+    .map(key => {
+      const rows = deck.filter(r => `${r.subject} · ${r.topic}` === key);
+      const attempts = rows.reduce((a, r) => a + r.attempts, 0);
+      const hits = rows.reduce((a, r) => a + r.hits, 0);
+      return { key, cards: rows.length, rate: attempts ? Math.round((hits / attempts) * 100) : 0 };
+    })
+    .sort((a, b) => a.rate - b.rate || b.cards - a.cards)
+    .slice(0, 5);
+
+  const dueToday = days[0].items.length;
+
+  return (
+    <section className="glass-strong rounded-3xl p-6 sm:p-8">
+      <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <h3 className="text-lg font-bold">Weekly planner</h3>
+          <p className="text-sm text-white/65">
+            Your review sessions for the next 7 days · {dueToday} card{dueToday === 1 ? "" : "s"} due today
+          </p>
+        </div>
+        <button onClick={onStart} className="rounded-2xl bg-white/90 px-5 py-2.5 text-sm font-bold text-neutral-900 transition hover:bg-white">
+          Start today&apos;s session →
+        </button>
+      </div>
+
+      <div className="grid gap-2 sm:grid-cols-4 lg:grid-cols-7">
+        {days.map((d, i) => (
+          <div key={i} className={cn("glass rounded-2xl p-3", d.items.length > 0 && "ring-1 ring-white/25")}>
+            <div className="text-xs uppercase tracking-wider text-white/60">
+              {i === 0 ? "Today" : d.date.toLocaleDateString(undefined, { weekday: "short" })}
+            </div>
+            <div className="mt-1 text-2xl font-bold tabular-nums">{d.items.length}</div>
+            <div className="text-xs text-white/60">{d.items.length ? `~${d.minutes} min` : "Rest day"}</div>
+            {d.topics.slice(0, 2).map(t => (
+              <div key={t} className="mt-1 truncate text-[11px] text-white/70" title={t}>{t}</div>
+            ))}
+            {d.topics.length > 2 && <div className="text-[11px] text-white/45">+{d.topics.length - 2} more</div>}
+          </div>
+        ))}
+      </div>
+
+      <div className="mt-5">
+        <h4 className="mb-2 text-sm font-bold uppercase tracking-wider text-white/70">Study these next</h4>
+        <ul className="grid gap-2 sm:grid-cols-2">
+          {weakest.map((w, i) => (
+            <li key={w.key} className="glass flex items-center justify-between rounded-2xl px-4 py-3">
+              <div className="min-w-0">
+                <div className="truncate font-semibold">{i + 1}. {w.key}</div>
+                <div className="text-xs text-white/60">{w.cards} card{w.cards === 1 ? "" : "s"} in deck</div>
+              </div>
+              <div className="text-sm font-bold text-white/85">{w.rate}%</div>
+            </li>
+          ))}
+        </ul>
       </div>
     </section>
   );
