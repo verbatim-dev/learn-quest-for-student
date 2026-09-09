@@ -19,6 +19,8 @@ const Input = z.object({
   syllabus: z.enum(["topic", "full"]).optional().default("topic"),
   forbidQuestions: z.array(z.string()).optional().default([]),
   curiosity: z.boolean().optional().default(false),
+  /** Full exam-length practice paper mode (timed, real paper pattern). */
+  paper: z.boolean().optional().default(false),
 });
 
 export type DifficultyTier = (typeof TIERS)[number];
