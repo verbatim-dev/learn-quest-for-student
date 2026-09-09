@@ -425,9 +425,8 @@ function LearnQuest() {
     safeSave(REVIEW_KEY, deck);
   }
 
-  function nextLevel() {
-    if (current + 1 >= questions.length) {
-      const finalPicks = picks;
+  function finishQuest(finalPicks: (number | null)[]) {
+    {
       const correct = questions.filter((q, i) => finalPicks[i] === q.answerIndex).length;
       const pct = Math.round((correct / questions.length) * 100);
       if (!isReview) {
@@ -458,11 +457,50 @@ function LearnQuest() {
         }
       }
       finalizeReviewDeck(finalPicks);
+      setDeadline(null);
       setStage("results");
       return;
     }
+  }
+
+  function nextLevel() {
+    if (current + 1 >= questions.length) { finishQuest(picks); return; }
     setCurrent(c => c + 1);
     setLocked(null);
+  }
+
+  // Practice paper: full exam-length paper on the real pattern, against the clock.
+  async function startPaper() {
+    if (!name.trim()) { toast.error("Please enter your name to begin."); return; }
+    if (exam === "None") { toast.error("Pick an exam first — the paper follows its real pattern."); return; }
+    if (!online) { toast.error("Practice papers need internet. Try an offline pack instead."); return; }
+    const plan = paperPlan(exam);
+    setLoading(true);
+    try {
+      const qs = await gen({ data: {
+        name: name.trim(), grade, subject,
+        topic: "full paper across the official syllabus",
+        exam, random: false, count: plan.questions, tier: "expert",
+        language, mode: "", syllabus: "full", paper: true, forbidQuestions: seen,
+      }});
+      const bank = plan.bank;
+      setPaperMeta({
+        exam, label: bank?.label ?? exam,
+        durationMin: plan.durationMin, questions: qs.length,
+        marking: bank?.paper.marking, sections: bank?.paper.sections ?? [],
+      });
+      setQuestions(qs);
+      setCurrent(0);
+      setPicks(new Array(qs.length).fill(null));
+      setLocked(null); setScore(0); setStreak(0);
+      setIsReview(false);
+      setStage("playing");
+      setResumeAvailable(false);
+      setDeadline(Date.now() + plan.durationMin * 60 * 1000);
+      toast.success(`Practice paper started — ${qs.length} questions in ${plan.durationMin} minutes.`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not build the paper. Try again.");
+    } finally { setLoading(false); }
   }
 
   function reset() {
