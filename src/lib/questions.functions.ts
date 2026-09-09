@@ -81,6 +81,19 @@ export const generateQuestions = createServerFn({ method: "POST" })
     * If the subject "${data.subject}" is NOT part of ${data.exam}'s syllabus, pick the closest in-syllabus subject and note it briefly in the first explanation.`
       : `- Target exam: general learning.`;
 
+    // Real syllabus bank: exact unit list + paper pattern for the chosen exam.
+    const bank = examSet ? getExamBank(data.exam) : null;
+    const unitInfo = examSet ? getExamUnits(data.exam, data.subject) : null;
+    const bankLine = bank && unitInfo
+      ? `\nREAL SYLLABUS BANK for ${bank.label} — ${unitInfo.subject}. Draw EVERY question from these official units, and name the unit at the start of each explanation:
+${unitInfo.units.map((u, i) => `  ${i + 1}. ${u}`).join("\n")}
+Paper pattern to imitate: ${bank.paper.questions} questions in ${bank.paper.durationMin} minutes — ${bank.paper.sections.map(s => `${s.name} (${s.questions}Q${s.marksPerQ ? `, ${s.marksPerQ} marks each` : ""})`).join("; ")}.${bank.paper.marking ? `\nMarking scheme: ${bank.paper.marking}` : ""}${bank.notes ? `\nExaminer notes: ${bank.notes}` : ""}`
+      : "";
+
+    const paperLine = data.paper && bank
+      ? `\nPRACTICE PAPER MODE: build this like a real ${bank.label} paper sitting, not a tutorial. Spread questions across the units above in roughly the official section weightage, mix straightforward and killer questions the way the real paper does, and keep every stem self-contained and exam-worded.`
+      : "";
+
     const forbidLine = data.forbidQuestions.length > 0
       ? `\nFORBIDDEN — do NOT repeat, paraphrase, or reuse any of these previously-seen question stems (write completely fresh questions):\n${data.forbidQuestions.slice(-80).map((q, i) => `  ${i + 1}. ${q.slice(0, 160)}`).join("\n")}`
       : "";
