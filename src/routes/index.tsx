@@ -711,6 +711,7 @@ function SetupScreen(props: {
   char: typeof CHARACTERS[number];
   loading: boolean;
   onStart: () => void; onRandom: () => void; onCuriosity: () => void;
+  onPaper: () => void;
 }) {
   const examSelected = props.exam !== "None";
   return (
@@ -783,7 +784,7 @@ function SetupScreen(props: {
 
           {examSelected && (
             <div className="glass rounded-xl px-4 py-3 text-sm text-white/80">
-              ⚡ <span className="font-semibold">Exam mode on.</span> Difficulty is auto-boosted to exam-tier and every question stays within the <span className="font-semibold">{props.exam}</span> syllabus.
+              ⚡ <span className="font-semibold">Exam mode on.</span> Difficulty is auto-boosted to exam-tier and every question is drawn from the real <span className="font-semibold">{props.exam}</span> syllabus bank below.
             </div>
           )}
 
@@ -854,12 +855,21 @@ function SetupScreen(props: {
               className="glass rounded-2xl px-6 py-3.5 font-semibold text-white transition hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
               title="Only surprising real-life 'why does that happen?' questions"
             >💡 Curiosity Quest</button>
+            {examSelected && (
+              <button
+                disabled={props.loading}
+                onClick={props.onPaper}
+                className="glass rounded-2xl px-6 py-3.5 font-semibold text-white transition hover:scale-[1.02] active:scale-[0.98] disabled:opacity-60"
+                title="Full exam-length paper, timed, with a printable answer key"
+              >📝 Practice Paper</button>
+            )}
           </div>
         </div>
       </div>
 
       <div className="flex flex-col gap-6">
         <MascotCard name={props.name} char={props.char} />
+        {examSelected && <ExamBlueprintCard exam={props.exam} subject={props.subject} onPickUnit={props.setTopic} />}
         <QuickTips />
       </div>
     </section>
@@ -1212,6 +1222,7 @@ function PlayScreen(props: {
   score: number; streak: number;
   picks: (number | null)[];
   onPick: (i: number) => void; onNext: () => void; onQuit: () => void;
+  paperMeta: PaperMeta | null; timeLeft: number; onSubmitPaper: () => void;
 }) {
   const q = props.questions[props.current];
   const meta = DIFF_META[q.difficulty] ?? DIFF_META.easy;
@@ -1228,8 +1239,19 @@ function PlayScreen(props: {
             <span className="text-white/80">{meta.icon}</span> Level {q.level} · {meta.label}
           </div>
           <div className="flex items-center gap-3 text-sm text-white/70">
-            <span>Level {props.current + 1} of {total}</span>
-            <button onClick={props.onQuit} className="text-xs text-white/50 hover:text-white/90">Save & exit</button>
+            {props.paperMeta && (
+              <span
+                className={cn(
+                  "glass rounded-full px-3 py-1.5 font-semibold tabular-nums",
+                  props.timeLeft <= 60 && "text-rose-200",
+                )}
+                title={`${props.paperMeta.label} — ${props.paperMeta.durationMin} minute paper`}
+              >⏱ {formatClock(props.timeLeft)}</span>
+            )}
+            <span>{props.paperMeta ? "Question" : "Level"} {props.current + 1} of {total}</span>
+            {props.paperMeta
+              ? <button onClick={props.onSubmitPaper} className="text-xs text-white/60 hover:text-white/90">Submit paper</button>
+              : <button onClick={props.onQuit} className="text-xs text-white/50 hover:text-white/90">Save &amp; exit</button>}
           </div>
         </div>
 
@@ -1351,6 +1373,7 @@ function ResultsScreen(props: {
   subject: string; topic: string; tier: DifficultyTier;
   questions: Question[]; picks: (number | null)[]; score: number;
   reviewDeck: ReviewItem[];
+  paperMeta: PaperMeta | null;
   onRestart: () => void;
 }) {
   const correct = props.questions.filter((q, i) => props.picks[i] === q.answerIndex).length;
