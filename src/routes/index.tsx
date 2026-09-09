@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { toast, Toaster } from "sonner";
 import jsPDF from "jspdf";
 import { generateQuestions, type DifficultyTier, type Question } from "@/lib/questions.functions";
+import { getExamBank, paperPlan, type ExamBlueprint } from "@/lib/syllabus-banks";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/")({
@@ -112,6 +113,12 @@ type OfflinePack = {
   questions: Question[];
 };
 
+/** Metadata for a timed practice paper sitting. */
+type PaperMeta = {
+  exam: string; label: string; durationMin: number; questions: number;
+  marking?: string; sections: { name: string; questions: number; marksPerQ?: number }[];
+};
+
 type ReviewItem = {
   q: Question; subject: string; topic: string;
   dueAt: number; interval: number; addedAt: number;
@@ -151,6 +158,11 @@ function LearnQuest() {
   const [character, setCharacter] = useState("fox");
   const [loading, setLoading] = useState(false);
   const [theme, setTheme] = useState<ThemeMode>("dark");
+
+  // Practice paper mode (timed, real exam pattern)
+  const [paperMeta, setPaperMeta] = useState<PaperMeta | null>(null);
+  const [deadline, setDeadline] = useState<number | null>(null);
+  const [timeLeft, setTimeLeft] = useState(0);
 
   // Theme: load once, then keep <html> class + storage in sync.
   useEffect(() => {
