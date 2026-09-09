@@ -213,6 +213,22 @@ function LearnQuest() {
   }, []);
 
 
+  // Practice-paper countdown: auto-submits when the clock runs out.
+  useEffect(() => {
+    if (deadline === null || stage !== "playing") { setTimeLeft(0); return; }
+    const tick = () => {
+      const left = Math.max(0, Math.round((deadline - Date.now()) / 1000));
+      setTimeLeft(left);
+      if (left === 0) {
+        toast("Time's up — paper submitted.", { description: "Your answer key and solutions are below." });
+        finishQuest(picks);
+      }
+    };
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [deadline, stage, picks]);
+
   useEffect(() => {
     const saved = safeLoad<SavedState | null>(SAVE_KEY, null);
     if (saved) {
@@ -345,6 +361,7 @@ function LearnQuest() {
       setPicks(new Array(qs.length).fill(null));
       setLocked(null); setScore(0); setStreak(0);
       setIsReview(false);
+      setPaperMeta(null); setDeadline(null);
       setStage("playing");
       setResumeAvailable(false);
       cachePack(qs, effectiveSubject, curiosity ? "Curiosity Quest" : effectiveTopic);
@@ -506,7 +523,7 @@ function LearnQuest() {
   function reset() {
     setStage("setup"); setQuestions([]); setCurrent(0); setPicks([]);
     setLocked(null); setScore(0); setStreak(0); setIsReview(false);
-    setResumeAvailable(false);
+    setResumeAvailable(false); setPaperMeta(null); setDeadline(null);
   }
 
   const char = CHARACTERS.find(c => c.id === character) ?? CHARACTERS[0];
@@ -547,6 +564,7 @@ function LearnQuest() {
               onStart={() => startGame({ random: false })}
               onRandom={() => setWheelOpen(true)}
               onCuriosity={() => startGame({ curiosity: true })}
+              onPaper={startPaper}
             />
             <OfflinePanel
               online={online}
@@ -559,6 +577,7 @@ function LearnQuest() {
             />
             <ReviewPanel deck={reviewDeck} onStart={startReview} onClear={() => { setReviewDeck([]); safeSave(REVIEW_KEY, []); }} />
             <MasteryHeatmap deck={reviewDeck} />
+            <WeeklyPlanner deck={reviewDeck} onStart={startReview} />
             {history.length > 0 && (
               <>
                 <Dashboard history={history} />
@@ -589,6 +608,8 @@ function LearnQuest() {
             questions={questions} current={current} locked={locked}
             score={score} streak={streak} picks={picks}
             onPick={pick} onNext={nextLevel} onQuit={reset}
+            paperMeta={paperMeta} timeLeft={timeLeft}
+            onSubmitPaper={() => finishQuest(picks)}
           />
         )}
 
@@ -598,6 +619,7 @@ function LearnQuest() {
             subject={subject} topic={topic} tier={tier}
             questions={questions} picks={picks} score={score}
             reviewDeck={reviewDeck}
+            paperMeta={paperMeta}
             onRestart={reset}
           />
         )}
