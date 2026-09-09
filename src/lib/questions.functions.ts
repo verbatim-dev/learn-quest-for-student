@@ -1,6 +1,7 @@
 import { createServerFn } from "@tanstack/react-start";
 import { z } from "zod";
 import { callGateway } from "./ai-gateway.server";
+import { getExamBank, getExamUnits } from "./syllabus-banks";
 
 const TIERS = ["chill", "balanced", "challenging", "expert"] as const;
 
