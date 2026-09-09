@@ -117,7 +117,7 @@ ${syllabusLine}
 ${examLine}
 - Overall difficulty tier: ${data.tier}${examSet ? " (auto-boosted for exam)" : ""}
 - Output language: ${data.language} (write EVERY question, option, explanation, step, example and fun fact in ${data.language})
-${modeLine}${curiosityLine}${forbidLine}
+${modeLine}${bankLine}${paperLine}${curiosityLine}${forbidLine}
 
 Generate EXACTLY ${data.count} multiple-choice questions that TEACH the concept progressively. Difficulty per question in order: ${ladder.join(", ")}. Each question must:
 - Have 4 options, exactly one correct
