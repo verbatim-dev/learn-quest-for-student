@@ -122,6 +122,7 @@ ${modeLine}${bankLine}${paperLine}${curiosityLine}${forbidLine}
 Generate EXACTLY ${data.count} multiple-choice questions that TEACH the concept progressively. Difficulty per question in order: ${ladder.join(", ")}. Each question must:
 - Have 4 options, exactly one correct
 - Be UNIQUE — no duplicates or near-duplicates within this set
+- Never refer to options by letter or position (no "option A", "the first choice") — always name the option's content, because options get shuffled
 - Include a clear, friendly explanation of WHY the correct answer is right and why tempting wrong ones are wrong
 - Include "steps": 3 to 5 short numbered-style reasoning steps, written the way a great teacher works through it on a board (each step one sentence, building on the previous)
 - Include "examples": 2 related everyday examples or analogies that make the idea stick
