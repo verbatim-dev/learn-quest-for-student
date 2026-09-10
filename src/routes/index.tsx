@@ -1390,9 +1390,8 @@ function ResultsScreen(props: {
 
   function buildLines() {
     const lines: string[] = [];
-    lines.push(`LearnQuest — Review Report`);
     lines.push(`Player: ${props.name || "Anonymous"}`);
-    lines.push(`Subject: ${props.subject} · Topic: ${props.topic || "Surprise"} · Difficulty: ${props.tier}`);
+    lines.push(`Subject: ${props.subject} · Topic: ${props.topic || "Full syllabus sweep"} · Difficulty: ${props.tier}`);
     lines.push(`Score: ${props.score} · Correct: ${correct}/${total} (${pct}%)`);
     lines.push(`Date: ${new Date().toLocaleString()}`);
     lines.push("");
