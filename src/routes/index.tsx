@@ -1425,6 +1425,20 @@ function ResultsScreen(props: {
     toast.success("Report downloaded.");
   }
 
+  // jsPDF's built-in fonts are Latin-1 only — swap typographic glyphs for safe ones.
+  function pdfSafe(s: string) {
+    return s
+      .replace(/[\u2010-\u2015\u2212]/g, "-")
+      .replace(/[\u2018\u2019]/g, "'")
+      .replace(/[\u201C\u201D]/g, '"')
+      .replace(/[\u2022\u25CF\u25CB\u25D0]/g, "*")
+      .replace(/\u2026/g, "...")
+      .replace(/[\u2713\u2714]/g, "(correct)")
+      .replace(/[\u2715\u2716\u2717\u2718]/g, "x")
+      .replace(/\u00B7/g, "-")
+      .replace(/[^\x00-\xFF]/g, "");
+  }
+
   function renderPdf(title: string, lines: string[]) {
     const doc = new jsPDF({ unit: "pt", format: "a4" });
     const pageW = doc.internal.pageSize.getWidth();
@@ -1432,11 +1446,11 @@ function ResultsScreen(props: {
     const margin = 40;
     let y = margin;
     doc.setFont("helvetica", "bold"); doc.setFontSize(18);
-    doc.text(title, margin, y); y += 24;
+    doc.text(pdfSafe(title), margin, y); y += 24;
     doc.setFont("helvetica", "normal"); doc.setFontSize(11);
     const maxW = pageW - margin * 2;
     for (const raw of lines) {
-      const wrapped = doc.splitTextToSize(raw || " ", maxW);
+      const wrapped = doc.splitTextToSize(pdfSafe(raw || " "), maxW);
       for (const line of wrapped) {
         if (y > pageH - margin) { doc.addPage(); y = margin; }
         doc.text(line, margin, y);
