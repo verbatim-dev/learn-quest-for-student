@@ -122,6 +122,7 @@ ${modeLine}${bankLine}${paperLine}${curiosityLine}${forbidLine}
 Generate EXACTLY ${data.count} multiple-choice questions that TEACH the concept progressively. Difficulty per question in order: ${ladder.join(", ")}. Each question must:
 - Have 4 options, exactly one correct
 - Be UNIQUE — no duplicates or near-duplicates within this set
+- Never refer to options by letter or position (no "option A", "the first choice") — always name the option's content, because options get shuffled
 - Include a clear, friendly explanation of WHY the correct answer is right and why tempting wrong ones are wrong
 - Include "steps": 3 to 5 short numbered-style reasoning steps, written the way a great teacher works through it on a board (each step one sentence, building on the previous)
 - Include "examples": 2 related everyday examples or analogies that make the idea stick
@@ -158,15 +159,27 @@ Return ONLY valid JSON (no markdown fences):
       cleaned.push(q);
       if (cleaned.length >= data.count) break;
     }
-    const qs = cleaned.map((q, i) => ({
-      ...q,
-      level: i + 1,
-      difficulty: ladder[i] ?? "easy",
-      options: q.options?.slice(0, 4) ?? [],
-      answerIndex: Math.max(0, Math.min(3, q.answerIndex ?? 0)),
-      steps: Array.isArray(q.steps) ? q.steps.filter(Boolean).slice(0, 6) : undefined,
-      examples: Array.isArray(q.examples) ? q.examples.filter(Boolean).slice(0, 4) : undefined,
-    }));
+    const qs = cleaned.map((q, i) => {
+      // Models tend to put the correct option first — shuffle so the key isn't all "A".
+      const opts = (q.options ?? []).slice(0, 4);
+      const correct = Math.max(0, Math.min(opts.length - 1, q.answerIndex ?? 0));
+      const order = opts.map((_, k) => k);
+      for (let k = order.length - 1; k > 0; k--) {
+        const j = Math.floor(Math.random() * (k + 1));
+        [order[k], order[j]] = [order[j], order[k]];
+      }
+      const shuffled = order.map(k => opts[k]);
+      const newAnswer = Math.max(0, order.indexOf(correct));
+      return {
+        ...q,
+        level: i + 1,
+        difficulty: ladder[i] ?? "easy",
+        options: shuffled,
+        answerIndex: newAnswer,
+        steps: Array.isArray(q.steps) ? q.steps.filter(Boolean).slice(0, 6) : undefined,
+        examples: Array.isArray(q.examples) ? q.examples.filter(Boolean).slice(0, 4) : undefined,
+      };
+    });
     if (qs.length < data.count) throw new Error(`AI returned only ${qs.length}/${data.count} unique questions. Please retry.`);
     return qs;
   });
