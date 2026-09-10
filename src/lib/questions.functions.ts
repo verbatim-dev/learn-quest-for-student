@@ -158,15 +158,27 @@ Return ONLY valid JSON (no markdown fences):
       cleaned.push(q);
       if (cleaned.length >= data.count) break;
     }
-    const qs = cleaned.map((q, i) => ({
-      ...q,
-      level: i + 1,
-      difficulty: ladder[i] ?? "easy",
-      options: q.options?.slice(0, 4) ?? [],
-      answerIndex: Math.max(0, Math.min(3, q.answerIndex ?? 0)),
-      steps: Array.isArray(q.steps) ? q.steps.filter(Boolean).slice(0, 6) : undefined,
-      examples: Array.isArray(q.examples) ? q.examples.filter(Boolean).slice(0, 4) : undefined,
-    }));
+    const qs = cleaned.map((q, i) => {
+      // Models tend to put the correct option first — shuffle so the key isn't all "A".
+      const opts = (q.options ?? []).slice(0, 4);
+      const correct = Math.max(0, Math.min(opts.length - 1, q.answerIndex ?? 0));
+      const order = opts.map((_, k) => k);
+      for (let k = order.length - 1; k > 0; k--) {
+        const j = Math.floor(Math.random() * (k + 1));
+        [order[k], order[j]] = [order[j], order[k]];
+      }
+      const shuffled = order.map(k => opts[k]);
+      const newAnswer = Math.max(0, order.indexOf(correct));
+      return {
+        ...q,
+        level: i + 1,
+        difficulty: ladder[i] ?? "easy",
+        options: shuffled,
+        answerIndex: newAnswer,
+        steps: Array.isArray(q.steps) ? q.steps.filter(Boolean).slice(0, 6) : undefined,
+        examples: Array.isArray(q.examples) ? q.examples.filter(Boolean).slice(0, 4) : undefined,
+      };
+    });
     if (qs.length < data.count) throw new Error(`AI returned only ${qs.length}/${data.count} unique questions. Please retry.`);
     return qs;
   });
