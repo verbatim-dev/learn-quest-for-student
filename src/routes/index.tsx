@@ -1436,7 +1436,30 @@ function ResultsScreen(props: {
       .replace(/[\u2713\u2714]/g, "(correct)")
       .replace(/[\u2715\u2716\u2717\u2718]/g, "x")
       .replace(/\u00B7/g, "-")
-      .replace(/[^\x00-\xFF]/g, "");
+      // Chemistry / maths symbols must survive as words, not vanish.
+      .replace(/[\u21CC\u21C4\u21C6\u2194\u21D4]/g, " <=> ")
+      .replace(/[\u2192\u27F6\u21D2\u2933]/g, " -> ")
+      .replace(/[\u2190\u27F5\u21D0]/g, " <- ")
+      .replace(/\u2191/g, "(up)")
+      .replace(/\u2193/g, "(down)")
+      .replace(/\u2206|\u0394/g, "delta ")
+      .replace(/\u00B0/g, " deg")
+      .replace(/\u2248/g, "~=")
+      .replace(/\u2260/g, "!=")
+      .replace(/\u2264/g, "<=")
+      .replace(/\u2265/g, ">=")
+      .replace(/\u00D7/g, "x")
+      .replace(/\u00F7/g, "/")
+      .replace(/\u221A/g, "sqrt")
+      .replace(/\u03C0/g, "pi")
+      .replace(/\u00B1/g, "+/-")
+      .replace(/\u221E/g, "infinity")
+      .replace(/\u2070/g, "^0").replace(/\u00B9/g, "^1").replace(/\u00B2/g, "^2").replace(/\u00B3/g, "^3")
+      .replace(/[\u2074-\u2079]/g, m => "^" + (m.charCodeAt(0) - 0x2070))
+      .replace(/[\u2080-\u2089]/g, m => String(m.charCodeAt(0) - 0x2080))
+      .replace(/[^\x00-\xFF]/g, "")
+      .replace(/[ \t]{2,}/g, " ");
+
   }
 
   function renderPdf(title: string, lines: string[]) {
