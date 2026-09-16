@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useMemo, useState } from "react";
 import { toast, Toaster } from "sonner";
@@ -863,7 +863,13 @@ function SetupScreen(props: {
                 title="Full exam-length paper, timed, with a printable answer key"
               >📝 Practice Paper</button>
             )}
+            <Link
+              to="/study-plan"
+              className="glass rounded-2xl px-6 py-3.5 font-semibold text-white transition hover:scale-[1.02] active:scale-[0.98]"
+              title="Turn your exam, target score and study hours into a daily schedule"
+            >🗓️ Study Plan</Link>
           </div>
+
         </div>
       </div>
 
