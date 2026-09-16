@@ -118,16 +118,23 @@ function buildPlan(form: PlanForm): PlanDay[] {
       learned.push(item);
     }
 
-    // Revision: spaced pull from what's already covered (yesterday, ~3 days ago, ~1 week ago).
+    // Revision: spaced pull from what's already covered, never the same unit twice in a day.
     const pool = learned.length ? learned : queue.slice(0, 3);
     const reviseSlots = Math.max(1, Math.round(reviseMinutes / 25));
     const offsets = [1, 3, 7, 14, 21, 30];
+    const used = new Set<string>();
     for (let r = 0; r < reviseSlots; r++) {
       const back = offsets[r % offsets.length] + Math.floor(r / offsets.length);
-      const item = pool[Math.max(0, pool.length - back) % pool.length];
-      if (!item) continue;
+      let item: { subject: string; unit: string } | undefined;
+      for (let t = 0; t < pool.length; t++) {
+        const cand = pool[(pool.length - back - t + pool.length * 4) % pool.length];
+        if (cand && !used.has(`${cand.subject}|${cand.unit}`)) { item = cand; break; }
+      }
+      if (!item) break;
+      used.add(`${item.subject}|${item.unit}`);
       blocks.push({ ...item, minutes: Math.max(15, Math.round(reviseMinutes / reviseSlots)), kind: "revise" });
     }
+
 
     days.push({
       day: d + 1,
