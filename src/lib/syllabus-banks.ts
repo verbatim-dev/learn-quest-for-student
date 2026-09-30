@@ -57,7 +57,49 @@ const MATH_11_12 = [
   "Trigonometry", "Mathematical Reasoning",
 ];
 
+const MATH_PRIMARY = ["Numbers & Place Value", "Addition & Subtraction", "Multiplication & Division", "Fractions & Decimals", "Shapes & Geometry", "Measurement", "Time & Money", "Data Handling & Patterns"];
+const MATH_MIDDLE = ["Integers & Rational Numbers", "Algebraic Expressions", "Linear Equations", "Ratio, Proportion & Percentage", "Geometry & Constructions", "Mensuration", "Statistics & Probability", "Exponents & Powers"];
+const SCIENCE_PRIMARY = ["Living & Non-living Things", "Plants Around Us", "Animals & Their Homes", "Human Body & Health", "Food & Nutrition", "Water, Air & Weather", "Light, Sound & Force", "Earth & Sky"];
+const SCIENCE_MIDDLE = ["Nutrition in Plants & Animals", "Heat & Temperature", "Acids, Bases & Salts", "Motion & Time", "Electricity & Circuits", "Light & Reflection", "Reproduction in Organisms", "Natural Resources"];
+const ENGLISH_SCHOOL = ["Reading Comprehension", "Grammar: Parts of Speech", "Tenses", "Vocabulary & Spelling", "Sentence Building", "Writing: Paragraphs & Letters", "Poems & Stories"];
+const SOCIAL_PRIMARY = ["My Family & Neighbourhood", "Festivals & Culture", "Maps & Directions", "Our Environment", "Community Helpers", "Famous Places & People"];
+const SOCIAL_MIDDLE = ["Ancient Civilisations", "Medieval History", "Modern History & Freedom", "Physical Geography", "Civics & Government", "Economics Basics"];
+const HINDI_SCHOOL = ["वर्णमाला और मात्राएँ", "संज्ञा, सर्वनाम, विशेषण", "क्रिया और काल", "अपठित गद्यांश", "निबंध और पत्र लेखन", "कविता और कहानी"];
+
+/** Build a school-grade blueprint from shared unit lists. */
+function gradeBank(grade: number, math: string[], science: string[], social: string[]): ExamBlueprint {
+  return {
+    label: `School — Grade ${grade}`,
+    subjects: ["Math", "Science", "English", "Social Studies", "Hindi"],
+    units: { Math: math, Science: science, English: ENGLISH_SCHOOL, "Social Studies": social, Hindi: HINDI_SCHOOL },
+    paper: {
+      durationMin: 60, questions: 30,
+      sections: [
+        { name: "Math", questions: 8, marksPerQ: 1 },
+        { name: "Science", questions: 8, marksPerQ: 1 },
+        { name: "English", questions: 6, marksPerQ: 1 },
+        { name: "Social Studies", questions: 4, marksPerQ: 1 },
+        { name: "Hindi", questions: 4, marksPerQ: 1 },
+      ],
+      marking: "+1 correct, no negative marking.",
+    },
+    notes: `Age-appropriate Grade ${grade} school curriculum (NCERT-style). Keep language simple and encouraging.`,
+  };
+}
+
 export const EXAM_BANKS: Record<string, ExamBlueprint> = {
+  "Grade 1": gradeBank(1, MATH_PRIMARY.slice(0, 5), SCIENCE_PRIMARY.slice(0, 5), SOCIAL_PRIMARY),
+  "Grade 2": gradeBank(2, MATH_PRIMARY.slice(0, 6), SCIENCE_PRIMARY.slice(0, 6), SOCIAL_PRIMARY),
+  "Grade 3": gradeBank(3, MATH_PRIMARY, SCIENCE_PRIMARY, SOCIAL_PRIMARY),
+  "Grade 4": gradeBank(4, MATH_PRIMARY, SCIENCE_PRIMARY, SOCIAL_PRIMARY),
+  "Grade 5": gradeBank(5, MATH_PRIMARY, SCIENCE_PRIMARY, SOCIAL_PRIMARY),
+  "Grade 6": gradeBank(6, MATH_MIDDLE, SCIENCE_MIDDLE, SOCIAL_MIDDLE),
+  "Grade 7": gradeBank(7, MATH_MIDDLE, SCIENCE_MIDDLE, SOCIAL_MIDDLE),
+  "Grade 8": gradeBank(8, MATH_MIDDLE, SCIENCE_MIDDLE, SOCIAL_MIDDLE),
+  "Grade 9": gradeBank(9, [...MATH_MIDDLE, "Polynomials", "Coordinate Geometry"], [...SCIENCE_MIDDLE, "Atoms & Molecules", "Gravitation"], SOCIAL_MIDDLE),
+  "Grade 10": gradeBank(10, ["Real Numbers", "Polynomials", "Quadratic Equations", "Arithmetic Progressions", "Triangles & Circles", "Trigonometry", "Statistics & Probability"], ["Chemical Reactions", "Acids, Bases & Salts", "Metals & Non-metals", "Life Processes", "Electricity", "Light & Optics", "Heredity & Evolution"], SOCIAL_MIDDLE),
+  "Grade 11": gradeBank(11, MATH_11_12.slice(0, 8), [...PHYSICS_11_12.slice(0, 8), ...CHEMISTRY_11_12.slice(0, 6)], SOCIAL_MIDDLE),
+  "Grade 12": gradeBank(12, MATH_11_12, [...PHYSICS_11_12.slice(8), ...CHEMISTRY_11_12.slice(6, 14)], SOCIAL_MIDDLE),
   JEE: {
     label: "JEE Main / Advanced (NTA · engineering)",
     subjects: ["Physics", "Chemistry", "Math"],
