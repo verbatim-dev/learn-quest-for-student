@@ -1,0 +1,3 @@
+- [x] Improve smooth scrolling and soft motion while honoring reduced-motion settings.
+- [ ] Build a focused spaced-repetition review session that schedules each answered card.
+- [ ] Run and verify the full Grade 5, 30-day Study Plan flow and printable PDF.

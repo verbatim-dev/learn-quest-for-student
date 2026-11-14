@@ -221,12 +221,23 @@ html.theme-amoled body { background-attachment: fixed; }
 @utility animate-sparkle { animation: sparkle 1.8s ease-in-out infinite; }
 @utility animate-fade-up { animation: fade-in-up 0.45s cubic-bezier(.2,.8,.2,1) both; }
 
-/* Smoother interactions across the app without changing look */
-html { scroll-behavior: smooth; }
-*, *::before, *::after {
-  transition-timing-function: cubic-bezier(.2,.8,.2,1);
+/* Smooth movement without adding motion to every rendered property. */
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+    scroll-padding-block: 1.25rem;
+  }
+  body {
+    overscroll-behavior-y: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  button, a, [role="button"] {
+    transition-property: transform, opacity, background-color, border-color, box-shadow;
+    transition-duration: 220ms;
+    transition-timing-function: cubic-bezier(.2,.8,.2,1);
+  }
+  .animate-fade-up { animation-duration: 520ms; }
 }
-button, a, [role="button"] { transition-duration: 260ms; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
