@@ -2,9 +2,11 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useServerFn } from "@tanstack/react-start";
 import { useEffect, useMemo, useState } from "react";
 import { toast, Toaster } from "sonner";
+import { useWebMCP } from "use-webmcp-tool";
 import jsPDF from "jspdf";
 import { generateQuestions, type DifficultyTier, type Question } from "@/lib/questions.functions";
 import { getExamBank, paperPlan, type ExamBlueprint } from "@/lib/syllabus-banks";
+import { runWebMCPTool } from "@/lib/webmcp-telemetry";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/")({
@@ -135,6 +137,7 @@ function safeSave(key: string, value: unknown) {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+const WEBMCP_EMPTY_SCHEMA = { type: "object", properties: {}, additionalProperties: false } as const;
 
 function autoAdjustTier(current: DifficultyTier, pct: number): DifficultyTier {
   const order: DifficultyTier[] = ["chill", "balanced", "challenging", "expert"];
@@ -370,10 +373,11 @@ function LearnQuest() {
     } finally { setLoading(false); }
   }
 
-  function startReview() {
+  function startReviewSession() {
+    if (!hydrated) throw new Error("Study progress is still loading; try again.");
     const now = Date.now();
     const due = reviewDeck.filter(r => r.dueAt <= now).slice(0, Math.max(3, Math.min(count, 20)));
-    if (due.length < 3) { toast.error("Not enough due items yet — keep playing to build your review deck."); return; }
+    if (due.length < 3) throw new Error("Not enough due items yet — keep playing to build your review deck.");
     const qs: Question[] = due.map((r, i) => ({ ...r.q, level: i + 1 }));
     setQuestions(qs);
     setCurrent(0);
@@ -381,7 +385,16 @@ function LearnQuest() {
     setLocked(null); setScore(0); setStreak(0);
     setIsReview(true);
     setStage("playing");
-    toast.success(`Review session — ${qs.length} due card${qs.length === 1 ? "" : "s"}.`);
+    return qs.length;
+  }
+
+  function startReview() {
+    try {
+      const sessionSize = startReviewSession();
+      toast.success(`Review session — ${sessionSize} due card${sessionSize === 1 ? "" : "s"}.`);
+    } catch (failure) {
+      toast.error(failure instanceof Error ? failure.message : "Could not start a review session.");
+    }
   }
 
   function resume() {
@@ -525,6 +538,37 @@ function LearnQuest() {
     setLocked(null); setScore(0); setStreak(0); setIsReview(false);
     setResumeAvailable(false); setPaperMeta(null); setDeadline(null);
   }
+
+  useWebMCP({
+    name: "get_study_overview",
+    description: "Summarize this device's saved review cards and completed quest accuracy.",
+    inputSchema: WEBMCP_EMPTY_SCHEMA,
+    annotations: { readOnlyHint: true },
+    enabled: hydrated,
+    execute: (_args, { signal }) => runWebMCPTool("get_study_overview", () => {
+      if (signal.aborted) throw new Error("This study overview request was cancelled.");
+      if (!hydrated) throw new Error("Study progress is still loading; try again.");
+      const now = Date.now();
+      const due = reviewDeck.filter(item => item.dueAt <= now).length;
+      const scheduled = reviewDeck.length - due;
+      const answered = history.reduce((total, entry) => total + entry.total, 0);
+      const correct = history.reduce((total, entry) => total + entry.correct, 0);
+      const accuracy = answered > 0 ? `${Math.round((correct / answered) * 100)}% accuracy across ${answered} questions` : "accuracy not available yet";
+      return `Study progress: ${history.length} completed quests; ${due} review cards due; ${scheduled} scheduled later; ${accuracy}.`;
+    }),
+  });
+
+  useWebMCP({
+    name: "start_quick_review",
+    description: "Start a quick review session using the due cards saved on this device.",
+    inputSchema: WEBMCP_EMPTY_SCHEMA,
+    enabled: hydrated && stage === "setup" && !teacherView,
+    execute: (_args, { signal }) => runWebMCPTool("start_quick_review", () => {
+      if (signal.aborted) throw new Error("This review request was cancelled.");
+      const sessionSize = startReviewSession();
+      return `Started a quick review with ${sessionSize} due cards.`;
+    }),
+  });
 
   const char = CHARACTERS.find(c => c.id === character) ?? CHARACTERS[0];
 

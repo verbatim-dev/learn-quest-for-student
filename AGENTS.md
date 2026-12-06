@@ -10,3 +10,4 @@
 <!-- LOVABLE:END -->
 
 - Keep spaced-review scheduling in a pure, independently tested helper so answer outcomes update review dates consistently.
+- Register browser agent tools only in the screen that owns their controls, and keep their invocation telemetry fail-open with static tool names, outcomes, and durations.
