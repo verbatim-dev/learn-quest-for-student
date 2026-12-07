@@ -1,18 +1,37 @@
-// Server-only helper to call the Lovable AI Gateway.
-export async function callGateway(body: unknown) {
-  const key = process.env.LOVABLE_API_KEY;
-  if (!key) throw new Error("Missing LOVABLE_API_KEY");
-  const res = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "Lovable-API-Key": key,
-    },
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`AI gateway error ${res.status}: ${text}`);
+import { GatewayError, streamChatCompletion } from "@lovable.dev/ai-gateway";
+
+// Server-only helper for LearnQuest's generate-quest flow.
+export async function generateQuizText(prompt: string): Promise<string> {
+  try {
+    const stream = await streamChatCompletion({
+      model: "google/gemini-3-flash-preview",
+      messages: [
+        { role: "system", content: "You output only strict JSON. No prose, no markdown." },
+        { role: "user", content: prompt },
+      ],
+      response_format: { type: "json_object" },
+    });
+
+    let content = "";
+    for await (const event of stream) {
+      if (!("choices" in event)) continue;
+      for (const choice of event.choices) {
+        if (typeof choice.delta.content === "string") content += choice.delta.content;
+      }
+    }
+
+    return content;
+  } catch (error) {
+    if (error instanceof GatewayError) {
+      console.error("[LearnQuest] Quiz AI request failed", {
+        code: error.code,
+        httpStatus: error.httpStatus,
+        requestId: error.ids?.requestId,
+      });
+    } else {
+      console.error("[LearnQuest] Quiz AI request failed unexpectedly.");
+    }
+
+    throw new Error("Quiz generation is temporarily unavailable. Please try again.");
   }
-  return res.json();
 }

@@ -3,3 +3,4 @@
 - [ ] Run and verify the full Grade 5, 30-day Study Plan flow and printable PDF.
 - [ ] Replace saturated accents with a monochrome liquid-glass visual system across the app.
 - [ ] Add app agent integrations (MCP) using an explicitly chosen access policy.
+- [ ] Secure quiz generation on the server with validated inputs and structured output; verify the live app flow.

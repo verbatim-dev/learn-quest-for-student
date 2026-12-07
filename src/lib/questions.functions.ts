@@ -1,45 +1,16 @@
 import { createServerFn } from "@tanstack/react-start";
-import { z } from "zod";
-import { callGateway } from "./ai-gateway.server";
+import { generateQuizText } from "./ai-gateway.server";
+import {
+  DIFFICULTY_TIERS,
+  GeneratedQuestionsSchema,
+  QuizRequestSchema,
+  type DifficultyTier,
+  type GeneratedQuestion,
+} from "./questions-schema";
 import { getExamBank, getExamUnits } from "./syllabus-banks";
 
-const TIERS = ["chill", "balanced", "challenging", "expert"] as const;
-
-const Input = z.object({
-  name: z.string().min(1),
-  grade: z.string().min(1),
-  subject: z.string().min(1),
-  topic: z.string().min(1),
-  exam: z.string().optional().default(""),
-  random: z.boolean().optional().default(false),
-  count: z.number().int().min(3).max(50).optional().default(5),
-  tier: z.enum(TIERS).optional().default("balanced"),
-  language: z.string().optional().default("English"),
-  mode: z.string().optional().default(""),
-  syllabus: z.enum(["topic", "full"]).optional().default("topic"),
-  forbidQuestions: z.array(z.string()).optional().default([]),
-  curiosity: z.boolean().optional().default(false),
-  /** Full exam-length practice paper mode (timed, real paper pattern). */
-  paper: z.boolean().optional().default(false),
-});
-
-export type DifficultyTier = (typeof TIERS)[number];
-
-export type Question = {
-  level: number;
-  difficulty: "easy" | "medium" | "hard" | "expert" | "master";
-  question: string;
-  options: string[];
-  answerIndex: number;
-  explanation: string;
-  funFact?: string;
-  /** "Explain like a teacher" — ordered reasoning steps. */
-  steps?: string[];
-  /** Everyday analogies / related examples that reinforce the idea. */
-  examples?: string[];
-  /** The common misconception behind the tempting wrong answers. */
-  misconception?: string;
-};
+export type { DifficultyTier } from "./questions-schema";
+export type Question = GeneratedQuestion;
 
 const BASE_LADDERS: Record<DifficultyTier, Question["difficulty"][]> = {
   chill:       ["easy", "easy", "medium", "medium", "hard"],
@@ -62,8 +33,8 @@ function buildLadder(tier: DifficultyTier, count: number, examBoost: boolean): Q
   return out;
 }
 
-export const generateQuestions = createServerFn({ method: "POST" })
-  .inputValidator((v: unknown) => Input.parse(v))
+export const generateQuest = createServerFn({ method: "POST" })
+  .inputValidator((v: unknown) => QuizRequestSchema.parse(v))
   .handler(async ({ data }): Promise<Question[]> => {
     const topic = data.random ? "a surprise topic you choose that fits the grade and subject" : data.topic;
     const examSet = !!data.exam;
@@ -132,28 +103,33 @@ Generate EXACTLY ${data.count} multiple-choice questions that TEACH the concept 
 Return ONLY valid JSON (no markdown fences):
 {"questions":[{"level":1,"difficulty":"easy","question":"...","options":["a","b","c","d"],"answerIndex":0,"explanation":"...","steps":["...","...","..."],"examples":["...","..."],"misconception":"...","funFact":"..."}]}`;
 
-    const result = await callGateway({
-      model: "google/gemini-3-flash-preview",
-      messages: [
-        { role: "system", content: "You output only strict JSON. No prose, no markdown." },
-        { role: "user", content: prompt },
-      ],
-      response_format: { type: "json_object" },
-    });
-
-    const content: string = result.choices?.[0]?.message?.content ?? "{}";
-    let parsed: { questions: Question[] };
+    const content = await generateQuizText(prompt);
+    let parsedValue: unknown;
     try {
-      parsed = JSON.parse(content);
+      parsedValue = JSON.parse(content);
     } catch {
       const m = content.match(/\{[\s\S]*\}/);
-      parsed = m ? JSON.parse(m[0]) : { questions: [] };
+      if (!m) throw new Error("Quiz generation returned an invalid response. Please try again.");
+      try {
+        parsedValue = JSON.parse(m[0]);
+      } catch {
+        throw new Error("Quiz generation returned an invalid response. Please try again.");
+      }
     }
+
+    const validated = GeneratedQuestionsSchema.safeParse(parsedValue);
+    if (!validated.success) {
+      console.error("[LearnQuest] Generated quiz did not match the required response shape.", {
+        issueCount: validated.error.issues.length,
+      });
+      throw new Error("Quiz generation returned an invalid response. Please try again.");
+    }
+
     // De-dupe by question stem within the response.
     const seen = new Set<string>();
     const cleaned: Question[] = [];
-    for (const q of parsed.questions || []) {
-      const key = (q.question || "").trim().toLowerCase();
+    for (const q of validated.data.questions) {
+      const key = q.question.trim().toLowerCase();
       if (!key || seen.has(key)) continue;
       seen.add(key);
       cleaned.push(q);
@@ -161,8 +137,8 @@ Return ONLY valid JSON (no markdown fences):
     }
     const qs = cleaned.map((q, i) => {
       // Models tend to put the correct option first — shuffle so the key isn't all "A".
-      const opts = (q.options ?? []).slice(0, 4);
-      const correct = Math.max(0, Math.min(opts.length - 1, q.answerIndex ?? 0));
+      const opts = q.options;
+      const correct = q.answerIndex;
       const order = opts.map((_, k) => k);
       for (let k = order.length - 1; k > 0; k--) {
         const j = Math.floor(Math.random() * (k + 1));
@@ -183,3 +159,6 @@ Return ONLY valid JSON (no markdown fences):
     if (qs.length < data.count) throw new Error(`AI returned only ${qs.length}/${data.count} unique questions. Please retry.`);
     return qs;
   });
+
+// Keep the existing app import working while naming the server operation explicitly.
+export const generateQuestions = generateQuest;
